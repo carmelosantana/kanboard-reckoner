@@ -12,6 +12,7 @@ final class LineModel extends Base
     public function replaceAll(int $sheetId, array $expressions, int $expectedRevision, int $userId): int
     {
         $connection = $this->db->getConnection();
+        // The revision update is the first statement and acquires SQLite's write lock.
         $connection->beginTransaction();
         try {
             $update = $connection->prepare(

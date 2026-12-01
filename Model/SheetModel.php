@@ -38,7 +38,7 @@ final class SheetModel extends Base
 
         $sqlite = $connection->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
         if ($sqlite) {
-            // Acquire SQLite's write lock before the first read and avoid a lock upgrade.
+            // Take SQLite's write lock before counting to serialize count-and-create.
             $connection->exec('BEGIN IMMEDIATE');
         } else {
             $connection->beginTransaction();
@@ -103,7 +103,7 @@ final class SheetModel extends Base
         if ($includeTaskSheets) {
             $sheets->bindValue($parameter++, $projectId, PDO::PARAM_INT);
         }
-        $sheets->bindValue($parameter++, max(0, $limit), PDO::PARAM_INT);
+        $sheets->bindValue($parameter++, max(1, min($limit, Limits::SHEETS_PER_OWNER_MAX)), PDO::PARAM_INT);
         $sheets->bindValue($parameter, max(0, $offset), PDO::PARAM_INT);
         $sheets->execute();
 
@@ -113,10 +113,11 @@ final class SheetModel extends Base
     public function rename(int $sheetId, string $title, int $userId): bool
     {
         $update = $this->db->getConnection()->prepare(
-            'UPDATE reckoner_sheets SET title = ?, updated_by = ?, updated_at = ?, revision = revision + 1 WHERE id = ?'
+            'UPDATE reckoner_sheets SET title = ?, updated_by = ?, updated_at = ? WHERE id = ?'
         );
         $update->execute([$this->normalizeTitle($title), $userId, time(), $sheetId]);
-        return $update->rowCount() === 1;
+        // MariaDB can report zero changed rows for an identical rename in the same second.
+        return $update->rowCount() === 1 || $this->db->table('reckoner_sheets')->eq('id', $sheetId)->exists();
     }
 
     public function remove(int $sheetId): bool
@@ -131,8 +132,9 @@ final class SheetModel extends Base
         if (!mb_check_encoding($title, 'UTF-8') || str_contains($title, "\0")) {
             throw new InvalidArgumentException('A sheet title must be valid UTF-8 without NUL bytes.');
         }
-        $title = trim($title);
-        return $title === '' ? 'Untitled sheet' : mb_substr($title, 0, Limits::TITLE_MAX_CHARS, 'UTF-8');
+        $title = trim(preg_replace('/\p{Cc}/u', ' ', $title));
+        $title = rtrim(mb_substr($title, 0, Limits::TITLE_MAX_CHARS, 'UTF-8'));
+        return $title === '' ? 'Untitled sheet' : $title;
     }
 
     private function withLineCounts(array $sheets): array

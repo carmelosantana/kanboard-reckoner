@@ -2,6 +2,7 @@
 
 namespace Kanboard\Plugin\Reckoner\Test;
 
+use InvalidArgumentException;
 use Kanboard\Core\Plugin\SchemaHandler;
 use Kanboard\Plugin\Reckoner\Model\LineModel;
 use Kanboard\Plugin\Reckoner\Model\SheetLimitException;
@@ -88,10 +89,55 @@ class SheetModelTest extends Base
                 $this->sheets->createWithLines($taskOwner, $taskOwner === null ? $project : null, 'Overflow', ['1'], 7);
                 $this->fail('The 51st sheet for an owner should be rejected.');
             } catch (SheetLimitException) {
-                $rows = $taskOwner === null
-                    ? $this->sheets->listForProject($project, false, 51)
-                    : $this->sheets->listForTask($task);
-                $this->assertCount(50, $rows);
+                $ownerColumn = $taskOwner === null ? 'project_id' : 'task_id';
+                $this->assertSame(50, $this->container['db']->table('reckoner_sheets')
+                    ->eq($ownerColumn, $taskOwner ?? $project)->count());
+            }
+        }
+    }
+
+    /** @dataProvider projectPageBounds */
+    public function testClampsProjectPagination(array $pagination, int $start, int $length): void
+    {
+        $project = $this->project('Project');
+        $task = $this->task($project);
+        $projectSheets = [];
+        $taskSheets = [];
+        for ($i = 0; $i < 30; $i++) {
+            $projectSheets[] = $this->sheets->createForProject($project, 'Project sheet', 7);
+            $taskSheets[] = $this->sheets->createForTask($task, 'Task sheet', 7);
+        }
+
+        $rows = $this->sheets->listForProject($project, true, ...$pagination);
+
+        $this->assertSame(
+            array_slice(array_merge($projectSheets, $taskSheets), $start, $length),
+            array_column($rows, 'id')
+        );
+    }
+
+    public static function projectPageBounds(): array
+    {
+        return [
+            'default limit' => [[], 0, 50],
+            'oversized limit' => [[500], 0, 50],
+            'zero limit' => [[0], 0, 1],
+            'negative limit' => [[-5], 0, 1],
+            'second page' => [[50, 50], 50, 10],
+            'past the end' => [[50, 1000], 1000, 0],
+            'negative offset' => [[50, -5], 0, 50],
+        ];
+    }
+
+    public function testCreationRejectsUnknownOwners(): void
+    {
+        foreach (['createForTask', 'createForProject'] as $create) {
+            try {
+                $this->sheets->$create(999999, 'Unknown owner', 7);
+                $this->fail("$create should reject an unknown owner.");
+            } catch (InvalidArgumentException $exception) {
+                $this->assertSame('Sheet owner does not exist.', $exception->getMessage());
+                $this->assertSame(0, $this->container['db']->table('reckoner_sheets')->count());
             }
         }
     }
@@ -117,6 +163,36 @@ class SheetModelTest extends Base
         $this->assertSame(8, $this->sheets->get($id)['updated_by']);
         $this->assertSame(3, $this->lines->replaceAll($id, [], 2, 9));
         $this->assertSame([], $this->lines->expressions($id));
+    }
+
+    public function testTaskTitleIsTrimmedAfterTruncation(): void
+    {
+        $task = $this->task($this->project('Project'));
+        $prefix = str_repeat('é', 190);
+        $id = $this->sheets->createForTask($task, $prefix.' '.str_repeat('x', 9), 7);
+
+        $this->assertSame($prefix, $this->sheets->get($id)['title']);
+    }
+
+    public function testControlCharactersInTitleBecomeSpaces(): void
+    {
+        $task = $this->task($this->project('Project'));
+        $id = $this->sheets->createForTask($task, "Cost\tper\u{0085}unit", 7);
+
+        $this->assertSame('Cost per unit', $this->sheets->get($id)['title']);
+    }
+
+    public function testRenameKeepsOpenLineEditsValid(): void
+    {
+        $id = $this->sheets->createWithLines(null, $this->project('Project'), 'Sheet', ['1'], 7);
+        $revision = $this->sheets->get($id)['revision'];
+        $lines = $this->lines->expressions($id);
+        $lines[] = '2';
+
+        $this->assertTrue($this->sheets->rename($id, 'New title', 8));
+        $this->assertSame($revision + 1, $this->lines->replaceAll($id, $lines, $revision, 9));
+        $this->assertSame($lines, $this->lines->expressions($id));
+        $this->assertSame('New title', $this->sheets->get($id)['title']);
     }
 
     public function testOversizedAndStaleReplacementsKeepOriginalState(): void
