@@ -5,6 +5,7 @@ namespace Kanboard\Plugin\Reckoner\Api;
 use JsonRPC\Exception\AccessDeniedException;
 use Kanboard\Plugin\Reckoner\Model\Limits;
 use Pimple\Container;
+use RuntimeException;
 
 final class ReckonerProcedure
 {
@@ -66,18 +67,27 @@ final class ReckonerProcedure
     {
         $userId = $this->requireUser();
         $sheetId = $this->positiveId($sheet_id);
-        $sheet = $this->container['reckonerSheetAccess']->readableSheet($userId, $sheetId);
+        $access = $this->container['reckonerSheetAccess'];
+        $sheet = $access->readableSheet($userId, $sheetId);
         if ($sheet === null) {
             throw new AccessDeniedException();
         }
 
         $expressions = $this->container['reckonerLineModel']->expressions($sheetId);
+        $projectId = (int) $sheet['owner_project_id'];
+        if (!$access->stillOwnedBy($sheetId, $projectId)) {
+            throw new AccessDeniedException();
+        }
+
+        $lines = $this->container['reckonerSheetEvaluator']->evaluateBudgeted($expressions)
+            ?? throw new RuntimeException('Too many sheets evaluated in one request', -32000);
+
         return [
             'id' => $sheetId,
             'title' => $sheet['title'],
-            'project_id' => (int) $sheet['owner_project_id'],
+            'project_id' => $projectId,
             'task_id' => $sheet['task_id'] === null ? null : (int) $sheet['task_id'],
-            'lines' => $this->container['reckonerSheetEvaluator']->evaluate($expressions),
+            'lines' => $lines,
         ];
     }
 

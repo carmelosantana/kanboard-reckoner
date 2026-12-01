@@ -64,4 +64,6 @@ Use Kanboard's JSON-RPC endpoint with a user API token. Methods are read-only an
 | `getProjectSheets` | `project_id`, `include_task_sheets` (boolean, defaults to `false`) | `[{id, title, task_id, line_count, updated_at}]`. Set `include_task_sheets` to `true` to include sheets from the project's tasks. The response is capped at 500 entries. |
 | `getSheet` | `sheet_id` | `{id, title, project_id, task_id, lines: [{n, expression, kind, text, sub, error}]}` with lines evaluated at read time |
 
+`getSheet` evaluates up to 2,000 lines across all calls in one JSON-RPC request, including batches.
+
 `task_id` is `null` for sheets owned by a project.

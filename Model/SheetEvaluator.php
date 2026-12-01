@@ -5,6 +5,7 @@ namespace Kanboard\Plugin\Reckoner\Model;
 final class SheetEvaluator
 {
     private int $summarizedLines = 0;
+    private int $rpcEvaluatedLines = 0;
 
     public function __construct(
         private readonly Evaluator $evaluator,
@@ -42,6 +43,21 @@ final class SheetEvaluator
         }
 
         return $rows;
+    }
+
+    /**
+     * @param array<string> $expressions
+     * @return list<array{n: int, expression: string, kind: string, text: string, sub: string, error: string}>|null
+     */
+    public function evaluateBudgeted(array $expressions): ?array
+    {
+        $lineCount = count($expressions);
+        if ($this->rpcEvaluatedLines + $lineCount > Limits::RPC_EVAL_LINES_PER_REQUEST) {
+            return null;
+        }
+
+        $this->rpcEvaluatedLines += $lineCount;
+        return $this->evaluate($expressions);
     }
 
     /** @param array<string> $expressions */

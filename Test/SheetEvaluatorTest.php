@@ -97,6 +97,23 @@ class SheetEvaluatorTest extends TestCase
         $this->assertSame('2', $rows[3]['text']);
     }
 
+    public function testRpcBudgetIsIndependentOfSummaryAndSkipsEvaluationPastTheLimit(): void
+    {
+        $clock = $this->createMock(Clock::class);
+        $clock->expects($this->never())->method('today');
+        $sheet = new SheetEvaluator(new Evaluator($clock), $clock);
+        $expressions = ['2 + 3', ...array_fill(0, 199, '// note')];
+
+        for ($i = 0; $i < 10; $i++) {
+            $rows = $sheet->evaluateBudgeted($expressions);
+            $this->assertCount(200, $rows);
+            $this->assertSame('5', $rows[0]['text']);
+            $this->assertSame('5', $sheet->summary($expressions));
+        }
+
+        $this->assertNull($sheet->evaluateBudgeted(['today', ...array_fill(0, 199, '// note')]));
+    }
+
     public function testSystemClockUsesLocalDayAtUtcMidnight(): void
     {
         $clock = new SystemClock(new DateTimeZone('America/New_York'), now: '2026-12-01 03:58 UTC');

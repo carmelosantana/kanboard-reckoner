@@ -8,6 +8,7 @@ use JsonRPC\Server;
 use Kanboard\Core\Plugin\SchemaHandler;
 use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\Reckoner\Model\FixedClock;
+use Kanboard\Plugin\Reckoner\Model\LineModel;
 use Kanboard\Plugin\Reckoner\Plugin;
 use KanboardTests\units\Base;
 
@@ -178,6 +179,38 @@ class ReckonerProcedureTest extends Base
         }
     }
 
+    public function testBatchStopsEvaluatingAfterTwoThousandLines(): void
+    {
+        $sheet = $this->container['reckonerSheetModel']->createWithLines(
+            $this->task, null, 'Batch sheet', array_fill(0, 200, '2 + 3'), $this->member, $this->project
+        );
+        $requests = [];
+        for ($id = 1; $id <= 11; $id++) {
+            $requests[] = ['jsonrpc' => '2.0', 'id' => $id, 'method' => 'getSheet', 'params' => [$sheet]];
+        }
+
+        $responses = $this->execute($requests);
+        $this->assertSame(range(1, 11), array_column($responses, 'id'));
+        foreach (array_slice($responses, 0, 10) as $response) {
+            $this->assertCount(200, $response['result']['lines']);
+            $this->assertSame('5', $response['result']['lines'][199]['text']);
+        }
+        $this->assertArrayNotHasKey('result', $responses[10]);
+        $this->assertSame('Too many sheets evaluated in one request', $responses[10]['error']['message'] ?? null);
+    }
+
+    public function testGetSheetDeniesReadWhenTheTaskMovesAfterAuthorization(): void
+    {
+        $destination = $this->project('Destination');
+        unset($this->container['reckonerLineModel']);
+        $this->container['reckonerLineModel'] = function () use ($destination) {
+            $this->assertTrue($this->container['taskProjectMoveModel']->moveToProject($this->task, $destination));
+            return new LineModel($this->container);
+        };
+
+        $this->assertSame(self::DENIED, $this->call('getSheet', [$this->taskSheet])['error'] ?? null);
+    }
+
     private function result(string $method, array $params): array
     {
         $response = $this->call($method, $params);
@@ -187,15 +220,22 @@ class ReckonerProcedureTest extends Base
 
     private function call(string $method, array $params, string $username = 'personal-user'): array
     {
+        return $this->execute(['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $params], $username);
+    }
+
+    private function execute(array $payload, string $username = 'personal-user'): array
+    {
         // PHPUnit has already written CLI output, so suppress only HTTP header emission.
         $responseBuilder = $this->createPartialMock(ResponseBuilder::class, ['sendHeaders']);
         $this->container['api'] = new Server(
-            json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $params], JSON_THROW_ON_ERROR),
+            json_encode($payload, JSON_THROW_ON_ERROR),
             ['PHP_AUTH_USER' => $username],
             responseBuilder: $responseBuilder,
             procedureHandler: $this->procedures
         );
-        return json_decode($this->container['api']->execute(), true, flags: JSON_THROW_ON_ERROR);
+        $response = $this->container['api']->execute();
+        $this->assertStringNotContainsString(' 500 ', (string) $responseBuilder->getStatus());
+        return json_decode($response, true, flags: JSON_THROW_ON_ERROR);
     }
 
     private function loginAs(int $user): void

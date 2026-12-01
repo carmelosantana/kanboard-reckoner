@@ -27,6 +27,12 @@ final class SheetAccess extends Base
         return $this->accessibleSheet($userId, $sheetId, $projectId, $taskId, true);
     }
 
+    public function stillOwnedBy(int $sheetId, int $projectId): bool
+    {
+        $sheet = $this->reckonerSheetModel->get($sheetId);
+        return isset($sheet['owner_project_id']) && (int) $sheet['owner_project_id'] === $projectId;
+    }
+
     public function taskProject(int $userId, int $taskId, bool $edit): ?int
     {
         $projectId = $this->taskFinderModel->getProjectId($taskId);

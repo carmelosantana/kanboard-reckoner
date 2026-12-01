@@ -149,7 +149,7 @@ class SheetController extends BaseController
     public function markdown(): void
     {
         $sheet = $this->sheet();
-        $this->response->text(MarkdownTable::render($this->evaluatedLines((int) $sheet['id'])));
+        $this->response->text(MarkdownTable::render($this->evaluatedLines($sheet)));
     }
 
     private function saveJson(): void
@@ -225,7 +225,14 @@ class SheetController extends BaseController
 
         $sheet = $access->readableSheet($userId, $sheetId, $projectId, $taskId) ?? throw new PageNotFoundException();
         if ($edit) {
-            $sheet = $access->editableSheet($userId, $sheetId, $projectId, $taskId) ?? throw new AccessForbiddenException();
+            $ownerProjectId = (int) $sheet['owner_project_id'];
+            $sheet = $access->editableSheet($userId, $sheetId, $ownerProjectId, $taskId);
+            if ($sheet === null) {
+                if ($access->readableSheet($userId, $sheetId, $ownerProjectId, $taskId) === null) {
+                    throw new PageNotFoundException();
+                }
+                throw new AccessForbiddenException();
+            }
         }
         return $sheet;
     }
@@ -259,15 +266,20 @@ class SheetController extends BaseController
     {
         return [
             'sheet' => $sheet,
-            'lines' => $this->evaluatedLines((int) $sheet['id']),
+            'lines' => $this->evaluatedLines($sheet),
             'editable' => $this->reckonerSheetAccess->canEdit($this->userSession->getId(), (int) $sheet['owner_project_id']),
             'csrfToken' => $this->token->getReusableCSRFToken(),
         ];
     }
 
-    private function evaluatedLines(int $sheetId): array
+    private function evaluatedLines(array $sheet): array
     {
-        return $this->reckonerSheetEvaluator->evaluate($this->reckonerLineModel->expressions($sheetId));
+        $sheetId = (int) $sheet['id'];
+        $expressions = $this->reckonerLineModel->expressions($sheetId);
+        if (!$this->reckonerSheetAccess->stillOwnedBy($sheetId, (int) $sheet['owner_project_id'])) {
+            throw new PageNotFoundException();
+        }
+        return $this->reckonerSheetEvaluator->evaluate($expressions);
     }
 
     private function page(string $view, string $title, array $data): void

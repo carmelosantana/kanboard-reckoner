@@ -9,6 +9,7 @@ use Kanboard\Core\Http\Response;
 use Kanboard\Core\Plugin\Base as PluginBase;
 use Kanboard\Core\Plugin\Loader;
 use Kanboard\Core\Plugin\SchemaHandler;
+use Kanboard\Core\Security\Authorization;
 use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\Reckoner\Controller\SheetController;
 use Kanboard\Plugin\Reckoner\Model\LineModel;
@@ -92,6 +93,51 @@ class SheetControllerTest extends Base
         $this->assertStringContainsString('<h2 id="reckoner-sheet-title">Estimate 11</h2>', $html);
         $this->assertStringContainsString('<th scope="row">200</th>', $html);
         $this->assertStringContainsString('<output>42</output>', $html);
+    }
+
+    public function testTaskHookClearsSelectionWhenTaskMovesAfterAuthorization(): void
+    {
+        $authorization = $this->container['projectAuthorization'];
+        $readChecks = 0;
+        $stub = $this->createMock(Authorization::class);
+        $stub->method('isAllowed')->willReturnCallback(function ($controller, $method, $role) use ($authorization, &$readChecks) {
+            if ($controller === 'ProjectViewController' && $method === 'show' && ++$readChecks === 2) {
+                $this->moveTask();
+            }
+            return $authorization->isAllowed($controller, $method, $role);
+        });
+        unset($this->container['projectAuthorization']);
+        $this->container['projectAuthorization'] = $stub;
+
+        $html = $this->taskSection($this->sheet);
+        $this->assertStringNotContainsString('id="reckoner-sheet-editor"', $html);
+        $this->assertStringNotContainsString('>5<', $html);
+    }
+
+    /** @dataProvider sheetReadActions */
+    public function testSheetReadReturnsNotFoundWhenTaskMovesDuringLineRead(string $action): void
+    {
+        $this->moveTaskWhenLineModelResolves();
+
+        $this->assertDenied(PageNotFoundException::class,
+            fn () => $this->call($action, $this->context() + ['id' => $this->sheet]));
+    }
+
+    public static function sheetReadActions(): array
+    {
+        return [['show'], ['read'], ['markdown']];
+    }
+
+    public function testEditReturnsNotFoundWhenTaskMovesBetweenReadAndEditChecks(): void
+    {
+        $authorization = $this->container['projectAuthorization'];
+        unset($this->container['projectAuthorization']);
+        $this->container['projectAuthorization'] = function () use ($authorization): Authorization {
+            $this->moveTask();
+            return $authorization;
+        };
+
+        $this->assertDenied(PageNotFoundException::class, fn () => $this->call('rename', $this->context()));
     }
 
     public function testFullPageAndReaderUseSameEscapedEditor(): void
@@ -220,11 +266,7 @@ class SheetControllerTest extends Base
 
     public function testJsonSaveReturnsNotFoundWhenTaskMovesAfterAuthorization(): void
     {
-        unset($this->container['reckonerLineModel']);
-        $this->container['reckonerLineModel'] = function () {
-            $this->moveTask();
-            return new LineModel($this->container);
-        };
+        $this->moveTaskWhenLineModelResolves();
 
         $response = $this->call('save', $this->context(), json: $this->json());
         $this->assertSame(['json', ['error' => 'Page not found'], 404], $response);
@@ -263,6 +305,15 @@ class SheetControllerTest extends Base
         $this->assertStringContainsString('method="post"', $html);
         $this->assertSafeHtml($html, 1);
         $this->assertOriginalSheet();
+    }
+
+    private function moveTaskWhenLineModelResolves(): void
+    {
+        unset($this->container['reckonerLineModel']);
+        $this->container['reckonerLineModel'] = function () {
+            $this->moveTask();
+            return new LineModel($this->container);
+        };
     }
 
     private function moveTask(): void
