@@ -50,6 +50,13 @@ class Plugin extends Base
         $this->route->addRoute('reckoner', 'ReckonerController', 'index', 'Reckoner');
         $this->template->hook->attach('template:header:dropdown', 'Reckoner:header/dropdown');
         $this->template->hook->attachCallable(
+            'template:project:sidebar',
+            'Reckoner:project/sidebar',
+            fn (array $project): array => [
+                'canReadSheets' => $this->reckonerSheetAccess->canRead($this->userSession->getId(), (int) $project['id']),
+            ]
+        );
+        $this->template->hook->attachCallable(
             'template:task:show:before-internal-links',
             'Reckoner:task/sheets',
             $this->taskSheets(...)
