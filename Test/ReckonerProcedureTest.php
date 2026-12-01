@@ -117,18 +117,22 @@ class ReckonerProcedureTest extends Base
         $this->assertCount(500, array_unique(array_column($rows, 'id')));
     }
 
-    public function testUnknownForeignAndMalformedIdsReturnTheSameDenial(): void
+    /** @dataProvider sheetMethods */
+    public function testUnknownForeignAndMalformedIdsReturnTheSameDenial(string $method): void
     {
         $other = $this->project('Other');
         $foreignTask = $this->task($other);
         $foreignSheet = $this->container['reckonerSheetModel']->createForTask($foreignTask, 'Other sheet', 1, $other);
         $foreignIds = ['getTaskSheets' => $foreignTask, 'getProjectSheets' => $other, 'getSheet' => $foreignSheet];
 
-        foreach ($foreignIds as $method => $foreignId) {
-            foreach ([999999, $foreignId, '1; DROP', [], -1, true, 1.5] as $id) {
-                $this->assertSame(self::DENIED, $this->call($method, [$id])['error'] ?? null, $method);
-            }
+        foreach ([999999, $foreignIds[$method], '1; DROP', [], -1, true, 1.5] as $id) {
+            $this->assertSame(self::DENIED, $this->call($method, [$id])['error'] ?? null, $method);
         }
+    }
+
+    public static function sheetMethods(): array
+    {
+        return [['getTaskSheets'], ['getProjectSheets'], ['getSheet']];
     }
 
     public function testOutsiderMissingSessionAndAppCredentialAreDenied(): void
@@ -196,7 +200,62 @@ class ReckonerProcedureTest extends Base
             $this->assertSame('5', $response['result']['lines'][199]['text']);
         }
         $this->assertArrayNotHasKey('result', $responses[10]);
-        $this->assertSame('Too many sheets evaluated in one request', $responses[10]['error']['message'] ?? null);
+        $this->assertSame(['code' => -32000, 'message' => 'Too many sheets evaluated in one request'], $responses[10]['error']);
+    }
+
+    public function testMixedBatchStopsAfterTwentyCalls(): void
+    {
+        $calls = [
+            ['getTaskSheets', [$this->task]],
+            ['getProjectSheets', [$this->project, true]],
+            ['getSheet', [$this->taskSheet]],
+        ];
+        $requests = [];
+        for ($id = 1; $id <= 21; $id++) {
+            [$method, $params] = $calls[($id - 1) % count($calls)];
+            $requests[] = ['jsonrpc' => '2.0', 'id' => $id, 'method' => $method, 'params' => $params];
+        }
+
+        $responses = $this->execute($requests);
+        $this->assertSame(range(1, 21), array_column($responses, 'id'));
+        foreach (array_slice($responses, 0, 20) as $response) {
+            $this->assertArrayHasKey('result', $response);
+        }
+        $this->assertArrayNotHasKey('result', $responses[20]);
+        $this->assertSame(['code' => -32000, 'message' => 'Too many Reckoner calls in one request'], $responses[20]['error']);
+    }
+
+    public function testOverBudgetCallsNeverResolveTheDatabase(): void
+    {
+        $databaseResolved = false;
+        $this->procedures->withCallback('watchDatabase', function () use (&$databaseResolved): bool {
+            $db = $this->container['db'];
+            unset($this->container['db']);
+            $this->container['db'] = static function () use ($db, &$databaseResolved) {
+                $databaseResolved = true;
+                return $db;
+            };
+            return true;
+        });
+
+        $requests = [];
+        for ($id = 1; $id <= 20; $id++) {
+            $requests[] = ['jsonrpc' => '2.0', 'id' => $id, 'method' => 'getSheet', 'params' => [$this->taskSheet]];
+        }
+        $requests[] = ['jsonrpc' => '2.0', 'id' => $id, 'method' => 'watchDatabase'];
+        foreach ([
+            'getTaskSheets' => $this->task,
+            'getProjectSheets' => $this->project,
+            'getSheet' => $this->taskSheet,
+        ] as $method => $target) {
+            $requests[] = ['jsonrpc' => '2.0', 'id' => ++$id, 'method' => $method, 'params' => [$target]];
+        }
+
+        $responses = $this->execute($requests);
+        $this->assertTrue($responses[20]['result']);
+        $this->assertFalse($databaseResolved, 'The batch resolved the database');
+        $this->assertSame(array_fill(0, 3, ['code' => -32000, 'message' => 'Too many Reckoner calls in one request']),
+            array_column(array_slice($responses, 21), 'error'));
     }
 
     public function testGetSheetDeniesReadWhenTheTaskMovesAfterAuthorization(): void

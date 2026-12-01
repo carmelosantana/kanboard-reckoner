@@ -65,5 +65,6 @@ Use Kanboard's JSON-RPC endpoint with a user API token. Methods are read-only an
 | `getSheet` | `sheet_id` | `{id, title, project_id, task_id, lines: [{n, expression, kind, text, sub, error}]}` with lines evaluated at read time |
 
 `getSheet` evaluates up to 2,000 lines across all calls in one JSON-RPC request, including batches.
+All three methods share a limit of 20 Reckoner calls per JSON-RPC request, including batches.
 
 `task_id` is `null` for sheets owned by a project.

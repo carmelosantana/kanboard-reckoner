@@ -13,6 +13,7 @@ use Kanboard\Core\Plugin\SchemaHandler;
 use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\Reckoner\Controller\ProjectSheetController;
 use Kanboard\Plugin\Reckoner\Controller\SheetController;
+use Kanboard\Plugin\Reckoner\Model\LineModel;
 use Kanboard\Plugin\Reckoner\Plugin;
 use KanboardTests\units\Base;
 
@@ -169,6 +170,26 @@ class ProjectSheetControllerTest extends Base
         }
         $this->page(['item' => $this->taskSheet]);
         $this->assertArrayNotHasKey('readHtml', $this->kit()->call[1]);
+    }
+
+    public function testPageDropsSummaryAndReaderWhenTaskMovesDuringLineRead(): void
+    {
+        unset($this->container['reckonerLineModel']);
+        $lineModelReads = 0;
+        $this->container['reckonerLineModel'] = $this->container->factory(function () use (&$lineModelReads) {
+            // The first resolution counts lines for the list. Move just before reading expressions.
+            if (++$lineModelReads === 2) {
+                $this->assertTrue($this->container['db']->table('tasks')->eq('id', $this->task)
+                    ->update(['project_id' => $this->otherProject]));
+            }
+            return new LineModel($this->container);
+        });
+
+        $html = $this->page(['source' => $this->task, 'item' => $this->taskSheet]);
+        $this->assertStringNotContainsString('id="reckoner-sheet-editor"', $html);
+        $this->assertStringNotContainsString('Estimate sheet', $html);
+        $this->assertStringContainsString('No sheets yet', $html);
+        $this->assertStringContainsString('Other source', $this->page(['source' => $this->otherTask]));
     }
 
     public function testFragmentRejectsForeignMismatchedAndUnknownIds(): void

@@ -51,6 +51,9 @@ class ProjectSheetController extends BaseController
             }
             $id = (int) $sheet['id'];
             $expressions = $this->reckonerLineModel->expressions($id);
+            if (!$access->stillOwnedBy($id, $projectId)) {
+                continue;
+            }
             $lastResult = $this->reckonerSheetEvaluator->summary($expressions) ?? t('Open to calculate');
             $lineCount = $sheet['line_count'] === 1 ? t('1 line') : t('%d lines', $sheet['line_count']);
             $summary = $lastResult === '' ? $lineCount : $lineCount.' · '.$lastResult;

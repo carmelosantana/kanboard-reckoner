@@ -11,6 +11,8 @@ final class ReckonerProcedure
 {
     private const PROJECT_RESULTS_MAX = 500;
 
+    private int $calls = 0;
+
     public function __construct(private readonly Container $container)
     {
     }
@@ -18,6 +20,7 @@ final class ReckonerProcedure
     public function getTaskSheets($task_id): array
     {
         $userId = $this->requireUser();
+        $this->reserveCall();
         $taskId = $this->positiveId($task_id);
         $projectId = $this->container['reckonerSheetAccess']->taskProject($userId, $taskId, false);
         if ($projectId === null) {
@@ -38,6 +41,7 @@ final class ReckonerProcedure
     public function getProjectSheets($project_id, $include_task_sheets = false): array
     {
         $userId = $this->requireUser();
+        $this->reserveCall();
         $projectId = $this->positiveId($project_id);
         $includeTasks = match ($include_task_sheets) {
             true, 1, 'true' => true,
@@ -66,6 +70,7 @@ final class ReckonerProcedure
     public function getSheet($sheet_id): array
     {
         $userId = $this->requireUser();
+        $this->reserveCall();
         $sheetId = $this->positiveId($sheet_id);
         $access = $this->container['reckonerSheetAccess'];
         $sheet = $access->readableSheet($userId, $sheetId);
@@ -102,6 +107,14 @@ final class ReckonerProcedure
             throw new AccessDeniedException();
         }
         return $userId;
+    }
+
+    private function reserveCall(): void
+    {
+        if ($this->calls >= Limits::RPC_CALLS_PER_REQUEST) {
+            throw new RuntimeException('Too many Reckoner calls in one request', -32000);
+        }
+        ++$this->calls;
     }
 
     private function positiveId(mixed $id): int

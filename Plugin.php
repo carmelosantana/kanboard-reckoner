@@ -42,6 +42,7 @@ class Plugin extends Base
         }
 
         if (isset($this->container['api'])) {
+            // Keep one procedure instance so all calls in the request share its budget.
             $procedure = new ReckonerProcedure($this->container);
             $this->api->getProcedureHandler()
                 ->withCallback('getTaskSheets', fn ($task_id) => $procedure->getTaskSheets($task_id))
@@ -129,31 +130,35 @@ class Plugin extends Base
         }
 
         $editable = $access->canEdit($userId, $projectId);
-        $sheets = array_values(array_filter(
-            $this->reckonerSheetModel->listForTask($taskId),
-            static fn (array $sheet): bool => (int) $sheet['owner_project_id'] === $projectId
-        ));
-        $selected = null;
+        $rows = $this->reckonerSheetModel->listForTask($taskId);
+        $requestedSheet = null;
         $selection = $this->request->getStringParam('reckoner_sheet');
         if (is_int($selection) || (is_string($selection) && ctype_digit($selection))) {
             $sheetId = filter_var($selection, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
             if ($sheetId !== false) {
-                $selected = $access->readableSheet($userId, $sheetId, projectId: $projectId, taskId: $taskId);
+                $requestedSheet = $access->readableSheet($userId, $sheetId, projectId: $projectId, taskId: $taskId);
             }
         }
 
+        $sheets = [];
+        $selected = null;
         $lines = [];
-        foreach ($sheets as &$sheet) {
-            $expressions = $this->reckonerLineModel->expressions((int) $sheet['id']);
-            if ($selected !== null && $sheet['id'] === $selected['id']) {
-                if (!$access->stillOwnedBy((int) $selected['id'], $projectId)) {
-                    return ['sheets' => null];
-                }
+        foreach ($rows as $sheet) {
+            if ((int) $sheet['owner_project_id'] !== $projectId) {
+                continue;
+            }
+            $id = (int) $sheet['id'];
+            $expressions = $this->reckonerLineModel->expressions($id);
+            if (!$access->stillOwnedBy($id, $projectId)) {
+                continue;
+            }
+            if ($requestedSheet !== null && $id === (int) $requestedSheet['id']) {
+                $selected = $requestedSheet;
                 $lines = $this->reckonerSheetEvaluator->evaluate($expressions);
             }
             $sheet['last_result'] = $this->reckonerSheetEvaluator->summary($expressions) ?? t('Open to calculate');
+            $sheets[] = $sheet;
         }
-        unset($sheet);
 
         $csrfToken = $selected !== null && $editable ? $this->token->getReusableCSRFToken() : '';
         return compact('sheets', 'selected', 'lines', 'editable', 'csrfToken');

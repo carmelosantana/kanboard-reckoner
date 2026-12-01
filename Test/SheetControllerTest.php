@@ -95,6 +95,15 @@ class SheetControllerTest extends Base
         $this->assertStringContainsString('<output>42</output>', $html);
     }
 
+    public function testTaskHookDropsUnselectedSummaryWhenTaskMovesDuringLineRead(): void
+    {
+        $this->moveTaskWhenLineModelResolves();
+
+        $html = $this->taskSection(0);
+        $this->assertStringNotContainsString('reckoner_sheet='.$this->sheet, $html);
+        $this->assertStringNotContainsString('>5<', $html);
+    }
+
     public function testTaskHookClearsSelectionWhenTaskMovesAfterAuthorization(): void
     {
         $authorization = $this->container['projectAuthorization'];
