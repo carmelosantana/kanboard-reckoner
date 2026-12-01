@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 - Unreleased
+## 1.0.0 — 2026-12-01
 
 - Added a calculator with live results, a touch keypad, examples, and a browser-local history tape that can be saved as a sheet.
 - Added task and project sheets with line references, notes, and Markdown export.
