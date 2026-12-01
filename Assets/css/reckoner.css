@@ -92,4 +92,14 @@
     .reckoner-grid {
         grid-template-columns: minmax(0, 1fr);
     }
+
+    .reckoner-main > [data-kind="pill"] {
+        min-width: 0;
+    }
+
+    .reckoner-main > [data-kind="pill"] > .reckoner-actions {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        white-space: nowrap;
+    }
 }
