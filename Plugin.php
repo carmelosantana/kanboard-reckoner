@@ -31,7 +31,7 @@ class Plugin extends Base
         $this->container['reckonerLineModel'] = static fn ($container) => new LineModel($container);
 
         if (isset($this->container['helper'])) {
-            $this->registerCalculatorPage();
+            $this->registerWeb();
         }
 
         if (isset($this->container['api'])) {
@@ -44,11 +44,16 @@ class Plugin extends Base
         }
     }
 
-    private function registerCalculatorPage(): void
+    private function registerWeb(): void
     {
         $this->helper->register('reckoner', ReckonerHelper::class);
         $this->route->addRoute('reckoner', 'ReckonerController', 'index', 'Reckoner');
         $this->template->hook->attach('template:header:dropdown', 'Reckoner:header/dropdown');
+        $this->template->hook->attachCallable(
+            'template:task:show:before-internal-links',
+            'Reckoner:task/sheets',
+            $this->taskSheets(...)
+        );
         $this->on('app.bootstrap', function (): void {
             $plugin = $this->router->getPlugin();
             $isTaskView = $plugin === '' && $this->router->getController() === 'TaskViewController'
@@ -58,6 +63,45 @@ class Plugin extends Base
                 $this->hook->on('template:layout:js', ['template' => 'plugins/Reckoner/Assets/js/reckoner.js']);
             }
         });
+    }
+
+    private function taskSheets(array $task, array $project): array
+    {
+        $userId = $this->userSession->getId();
+        $taskId = (int) $task['id'];
+        $projectId = (int) $project['id'];
+        $access = $this->reckonerSheetAccess;
+        if ($access->taskProject($userId, $taskId, edit: false) !== $projectId) {
+            return ['sheets' => null];
+        }
+
+        $editable = $access->canEdit($userId, $projectId);
+        $sheets = $this->reckonerSheetModel->listForTask($taskId);
+        $selected = null;
+        $selection = $this->request->getStringParam('reckoner_sheet');
+        if (is_int($selection) || (is_string($selection) && ctype_digit($selection))) {
+            $sheetId = filter_var($selection, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($sheetId !== false) {
+                $selected = $access->readableSheet($userId, $sheetId, projectId: $projectId, taskId: $taskId);
+            }
+        }
+
+        $lines = [];
+        foreach ($sheets as &$sheet) {
+            $evaluated = $this->reckonerSheetEvaluator->evaluate($this->reckonerLineModel->expressions((int) $sheet['id']));
+            $sheet['last_result'] = '';
+            foreach ($evaluated as $line) {
+                if ($line['text'] !== '') {
+                    $sheet['last_result'] = $line['text'];
+                }
+            }
+            if ($selected !== null && $sheet['id'] === $selected['id']) {
+                $lines = $evaluated;
+            }
+        }
+
+        $csrfToken = $selected !== null && $editable ? $this->token->getReusableCSRFToken() : '';
+        return compact('sheets', 'selected', 'lines', 'editable', 'csrfToken');
     }
 
     public function getPluginName()

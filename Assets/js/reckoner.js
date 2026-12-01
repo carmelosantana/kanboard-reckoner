@@ -49,7 +49,7 @@
         });
         const result = await response.json();
         if (!response.ok) {
-            return { kind: 'error', error: result.error };
+            return { kind: 'error', error: result.error, status: response.status };
         }
         return result;
     }
@@ -219,9 +219,219 @@
         drawTape();
     }
 
+    function enhanceSheet(form) {
+        const { reckonerId, reckonerCsrf, reckonerMaxLines, reckonerLineLabel, reckonerRequestError, reckonerSaved } = form.dataset;
+        const revision = form.elements.revision;
+        const body = form.querySelector('[data-reckoner-line-table] tbody');
+        const add = form.querySelector('[data-reckoner-add-line]');
+        const status = form.querySelector('[data-reckoner-sheet-status]');
+        const maxLines = Number(reckonerMaxLines);
+        const rows = [];
+        let version = 0;
+        let savedVersion = 0;
+        let pending;
+        let stale = false;
+
+        function save() {
+            if (pending || stale || version === savedVersion) {
+                return pending;
+            }
+            const sentVersion = version;
+            const lines = rows.map(row => row.source);
+            pending = post(form.action, reckonerCsrf, {
+                sheet_id: Number(reckonerId),
+                revision: Number(revision.value),
+                lines,
+            }).then(payload => {
+                if (payload.kind === 'error') {
+                    stale = payload.status === 409;
+                    status.textContent = payload.error || reckonerRequestError;
+                    return;
+                }
+                revision.value = payload.revision;
+                savedVersion = sentVersion;
+                if (version === sentVersion) {
+                    for (const [index, line] of payload.lines.entries()) {
+                        renderResult(rows[index].result, line);
+                        rows[index].sub.textContent = line.sub;
+                    }
+                    status.textContent = reckonerSaved;
+                }
+            }).catch(() => {
+                status.textContent = reckonerRequestError;
+            }).finally(() => {
+                pending = undefined;
+                if (!stale && version !== sentVersion) {
+                    scheduleSave();
+                }
+            });
+            return pending;
+        }
+
+        const scheduleSave = debounce(save, 200);
+        function changed() {
+            ++version;
+            if (!stale) {
+                status.textContent = '';
+                scheduleSave();
+            }
+        }
+
+        function renumber() {
+            rows.forEach((row, index) => {
+                const number = index + 1;
+                row.element.cells[0].textContent = number;
+                row.input.setAttribute('aria-label', `${reckonerLineLabel} ${number}`);
+            });
+            add.disabled = rows.length >= maxLines;
+        }
+
+        function focus(index) {
+            const input = rows[index].input;
+            input.focus();
+            input.setSelectionRange(input.value.length, input.value.length);
+        }
+
+        function insert(index) {
+            if (rows.length >= maxLines) {
+                return;
+            }
+            const element = body.insertRow(index);
+            const number = document.createElement('th');
+            number.scope = 'row';
+            element.append(number);
+            const source = element.insertCell();
+            source.dataset.reckonerSource = '""';
+            const result = element.insertCell();
+            const sub = document.createElement('div');
+            sub.className = 'reckoner-sub';
+            result.append(document.createElement('output'), sub);
+            rows.splice(index, 0, editRow(element));
+            renumber();
+            focus(index);
+            changed();
+        }
+
+        function editRow(element) {
+            const cell = element.cells[1];
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.autocomplete = 'off';
+            input.spellcheck = false;
+            const row = {
+                element,
+                input,
+                source: JSON.parse(cell.dataset.reckonerSource),
+                result: element.querySelector('output'),
+                sub: element.querySelector('.reckoner-sub'),
+            };
+            input.value = row.source;
+            cell.replaceChildren(input);
+            input.addEventListener('input', () => {
+                row.source = input.value;
+                changed();
+            });
+            input.addEventListener('keydown', event => {
+                if (event.isComposing) {
+                    return;
+                }
+                const index = rows.indexOf(row);
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    insert(index + 1);
+                } else if (event.key === 'ArrowDown' && index < rows.length - 1) {
+                    event.preventDefault();
+                    focus(index + 1);
+                } else if (event.key === 'ArrowUp' && index > 0) {
+                    event.preventDefault();
+                    focus(index - 1);
+                } else if (event.key === 'Backspace' && input.value === '' && rows.length > 1) {
+                    event.preventDefault();
+                    rows.splice(index, 1);
+                    element.remove();
+                    renumber();
+                    focus(Math.max(0, index - 1));
+                    changed();
+                }
+            });
+            return row;
+        }
+
+        for (const element of body.rows) {
+            rows.push(editRow(element));
+        }
+        renumber();
+        form.querySelector('[data-reckoner-textarea]').hidden = true;
+        add.hidden = false;
+        add.addEventListener('click', () => insert(rows.length));
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            save();
+        });
+
+        return async function flush() {
+            if (pending) {
+                await pending;
+            }
+            await save();
+            return savedVersion === version;
+        };
+    }
+
+    function mountEditor(editor) {
+        const form = editor.querySelector('[data-reckoner-sheet-form]');
+        const flush = form && enhanceSheet(form);
+        const link = editor.querySelector('[data-reckoner-copy-markdown]');
+        const status = editor.querySelector('[data-reckoner-markdown-status]');
+        link.addEventListener('click', async event => {
+            if (!navigator.clipboard?.writeText || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+                return;
+            }
+            event.preventDefault();
+            try {
+                if (flush && !await flush()) {
+                    status.textContent = editor.dataset.reckonerCopyError;
+                    return;
+                }
+                const response = await fetch(link.href, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+                if (!response.ok) {
+                    throw new Error('Markdown request failed');
+                }
+                await navigator.clipboard.writeText(await response.text());
+                status.textContent = editor.dataset.reckonerCopied;
+            } catch {
+                status.textContent = editor.dataset.reckonerCopyError;
+            }
+        });
+    }
+
     globalThis.Reckoner = { debounce, tapePush, tapeLoad, renderResult };
     if (typeof document !== 'undefined') {
-        const start = () => document.querySelectorAll('[data-reckoner-evaluate]').forEach(mount);
+        const start = () => {
+            document.querySelectorAll('[data-reckoner-evaluate]').forEach(mount);
+            const mounted = new WeakSet();
+            const selector = '[data-reckoner-editor]';
+            function mountOnce(editor) {
+                if (!mounted.has(editor)) {
+                    mounted.add(editor);
+                    mountEditor(editor);
+                }
+            }
+            document.querySelectorAll(selector).forEach(mountOnce);
+            new MutationObserver(records => {
+                for (const { addedNodes } of records) {
+                    for (const node of addedNodes) {
+                        if (node.nodeType !== Node.ELEMENT_NODE) {
+                            continue;
+                        }
+                        if (node.matches(selector)) {
+                            mountOnce(node);
+                        }
+                        node.querySelectorAll(selector).forEach(mountOnce);
+                    }
+                }
+            }).observe(document.body, { childList: true, subtree: true });
+        };
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', start);
         } else {
