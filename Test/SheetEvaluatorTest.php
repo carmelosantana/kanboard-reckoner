@@ -2,6 +2,8 @@
 
 namespace Kanboard\Plugin\Reckoner\Test;
 
+use DateTimeZone;
+use Kanboard\Model\TimezoneModel;
 use Kanboard\Plugin\Reckoner\Model\FixedClock;
 use Kanboard\Plugin\Reckoner\Model\Formatter;
 use Kanboard\Plugin\Reckoner\Model\SystemClock;
@@ -70,16 +72,32 @@ class SheetEvaluatorTest extends TestCase
         $this->assertSame('2', $rows[3]['text']);
     }
 
+    public function testSystemClockUsesLocalDayAtUtcMidnight(): void
+    {
+        $clock = new SystemClock(new DateTimeZone('America/New_York'), now: '2026-12-01 03:58 UTC');
+
+        $this->assertSame('2026-11-30 00:00 America/New_York', $clock->today()->format('Y-m-d H:i e'));
+    }
+
+    public function testPluginClockUsesKanboardCurrentTimezone(): void
+    {
+        $timezoneModel = $this->createMock(TimezoneModel::class);
+        $timezoneModel->expects($this->once())->method('getCurrentTimezone')->willReturn('America/New_York');
+        $container = new Container();
+        $container['timezoneModel'] = $timezoneModel;
+        (new Plugin($container))->initialize();
+
+        $clock = $container['reckonerClock'];
+        $this->assertInstanceOf(SystemClock::class, $clock);
+        $this->assertSame('America/New_York', $clock->today()->getTimezone()->getName());
+        $this->assertInstanceOf(Formatter::class, $container['reckonerFormatter']);
+    }
+
     private function evaluate(array $expressions): array
     {
         $container = new Container();
         (new Plugin($container))->initialize();
-        $this->assertInstanceOf(SystemClock::class, $container['reckonerClock']);
-        $this->assertInstanceOf(Formatter::class, $container['reckonerFormatter']);
-
-        $fixed = new Container();
-        (new Plugin($fixed))->initialize();
-        $fixed['reckonerClock'] = new FixedClock('2026-11-27');
-        return $fixed['reckonerSheetEvaluator']->evaluate($expressions);
+        $container['reckonerClock'] = new FixedClock('2026-11-27');
+        return $container['reckonerSheetEvaluator']->evaluate($expressions);
     }
 }

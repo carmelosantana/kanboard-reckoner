@@ -20,7 +20,9 @@ class Plugin extends Base
 
     public function initialize()
     {
-        $this->container['reckonerClock'] = static fn () => new SystemClock();
+        $this->container['reckonerClock'] = static fn ($container) => new SystemClock(
+            new \DateTimeZone($container['timezoneModel']->getCurrentTimezone())
+        );
         $this->container['reckonerEvaluator'] = static fn ($container) => new Evaluator($container['reckonerClock']);
         $this->container['reckonerFormatter'] = static fn () => new Formatter();
         $this->container['reckonerSheetEvaluator'] = static fn ($container) => new SheetEvaluator(
