@@ -4,6 +4,8 @@ namespace Kanboard\Plugin\Reckoner\Model;
 
 final class SheetEvaluator
 {
+    private int $summarizedLines = 0;
+
     public function __construct(
         private readonly Evaluator $evaluator,
         private readonly Clock $clock,
@@ -40,6 +42,18 @@ final class SheetEvaluator
         }
 
         return $rows;
+    }
+
+    /** @param array<string> $expressions */
+    public function summary(array $expressions): ?string
+    {
+        $lineCount = count($expressions);
+        if ($this->summarizedLines + $lineCount > Limits::SUMMARY_LINES_PER_REQUEST) {
+            return null;
+        }
+
+        $this->summarizedLines += $lineCount;
+        return self::lastResult($this->evaluate($expressions));
     }
 
     /** @param array<array{text: string}> $evaluatedLines */

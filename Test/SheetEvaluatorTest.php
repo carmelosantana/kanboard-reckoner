@@ -4,6 +4,8 @@ namespace Kanboard\Plugin\Reckoner\Test;
 
 use DateTimeZone;
 use Kanboard\Model\TimezoneModel;
+use Kanboard\Plugin\Reckoner\Model\Clock;
+use Kanboard\Plugin\Reckoner\Model\Evaluator;
 use Kanboard\Plugin\Reckoner\Model\FixedClock;
 use Kanboard\Plugin\Reckoner\Model\Formatter;
 use Kanboard\Plugin\Reckoner\Model\SheetEvaluator;
@@ -71,6 +73,21 @@ class SheetEvaluatorTest extends TestCase
         $this->assertSame('0', SheetEvaluator::lastResult($this->evaluate(['5', '0', '// note', '1 / 0', ''])));
         $this->assertSame('', SheetEvaluator::lastResult($this->evaluate(['// note', '1 / 0', ''])));
         $this->assertSame('', SheetEvaluator::lastResult([]));
+    }
+
+    public function testSummaryBudgetCountsAllLinesAndSkipsEvaluationPastTheLimit(): void
+    {
+        $clock = $this->createMock(Clock::class);
+        $clock->expects($this->never())->method('today');
+        $sheet = new SheetEvaluator(new Evaluator($clock), $clock);
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->assertSame('0', $sheet->summary(['0', ...array_fill(0, 199, '// note')]));
+        }
+
+        $this->assertNull($sheet->summary(['today']));
+        $this->assertSame('', $sheet->summary([]));
+        $this->assertSame('5', $sheet->evaluate(['2 + 3'])[0]['text']);
     }
 
     public function testNotesAndBlankLinesStillRequireValidBoundedText(): void

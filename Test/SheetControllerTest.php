@@ -61,6 +61,23 @@ class SheetControllerTest extends Base
         $this->assertSafeHtml($html, 3);
     }
 
+    public function testTaskHookShowsPlaceholderAfterSummaryBudgetAndStillEvaluatesSelectedSheet(): void
+    {
+        $model = $this->container['reckonerSheetModel'];
+        $task = $this->newTask($this->project);
+        $lines = [...array_fill(0, 199, '// note'), '40 + 2'];
+        for ($i = 1; $i <= 11; $i++) {
+            $sheet = $model->createWithLines($task, null, 'Estimate '.$i, $lines, $this->member);
+        }
+
+        $html = $this->taskSection($sheet, $task);
+        $this->assertSame(1, substr_count($html, '<td>Open to calculate</td>'));
+        $this->assertSame(10, substr_count($html, '<td>42</td>'));
+        $this->assertStringContainsString('<h2 id="reckoner-sheet-title">Estimate 11</h2>', $html);
+        $this->assertStringContainsString('<th scope="row">200</th>', $html);
+        $this->assertStringContainsString('<output>42</output>', $html);
+    }
+
     public function testFullPageAndReaderUseSameEscapedEditor(): void
     {
         $full = $this->call('show', $this->context(), ajax: false);

@@ -5,7 +5,6 @@ namespace Kanboard\Plugin\Reckoner\Controller;
 use Kanboard\Controller\BaseController;
 use Kanboard\Core\Controller\AccessForbiddenException;
 use Kanboard\Core\Controller\PageNotFoundException;
-use Kanboard\Plugin\Reckoner\Model\SheetEvaluator;
 
 class ProjectSheetController extends BaseController
 {
@@ -51,8 +50,8 @@ class ProjectSheetController extends BaseController
                 continue;
             }
             $id = (int) $sheet['id'];
-            $lines = $this->reckonerSheetEvaluator->evaluate($this->reckonerLineModel->expressions($id));
-            $lastResult = SheetEvaluator::lastResult($lines);
+            $expressions = $this->reckonerLineModel->expressions($id);
+            $lastResult = $this->reckonerSheetEvaluator->summary($expressions) ?? t('Open to calculate');
             $lineCount = $sheet['line_count'] === 1 ? t('1 line') : t('%d lines', $sheet['line_count']);
             $summary = $lastResult === '' ? $lineCount : $lineCount.' · '.$lastResult;
 
@@ -67,7 +66,7 @@ class ProjectSheetController extends BaseController
             if ($selected !== null && $id === (int) $selected['id']) {
                 $readHtml = $this->template->render('Reckoner:sheet/editor', [
                     'sheet' => $selected,
-                    'lines' => $lines,
+                    'lines' => $this->reckonerSheetEvaluator->evaluate($expressions),
                     'editable' => $editable,
                     'csrfToken' => $editable ? $this->token->getReusableCSRFToken() : '',
                 ]);

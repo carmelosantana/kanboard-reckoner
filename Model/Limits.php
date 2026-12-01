@@ -13,6 +13,7 @@ final class Limits
     public const DAY_OFFSET_MAX = 36500;
     public const WORKDAYS_MAX = 3650;
     public const SHEET_LINES_MAX = 200;
+    public const SUMMARY_LINES_PER_REQUEST = 2000;
     public const SHEETS_PER_OWNER_MAX = 50;
     public const TASK_SOURCES_MAX = 200;
     public const TITLE_MAX_CHARS = 191;

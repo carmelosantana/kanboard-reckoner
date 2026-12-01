@@ -141,10 +141,10 @@ class Plugin extends Base
 
         $lines = [];
         foreach ($sheets as &$sheet) {
-            $evaluated = $this->reckonerSheetEvaluator->evaluate($this->reckonerLineModel->expressions((int) $sheet['id']));
-            $sheet['last_result'] = SheetEvaluator::lastResult($evaluated);
+            $expressions = $this->reckonerLineModel->expressions((int) $sheet['id']);
+            $sheet['last_result'] = $this->reckonerSheetEvaluator->summary($expressions) ?? t('Open to calculate');
             if ($selected !== null && $sheet['id'] === $selected['id']) {
-                $lines = $evaluated;
+                $lines = $this->reckonerSheetEvaluator->evaluate($expressions);
             }
         }
         unset($sheet);

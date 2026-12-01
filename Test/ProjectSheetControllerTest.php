@@ -118,6 +118,28 @@ class ProjectSheetControllerTest extends Base
         $this->assertStringNotContainsString(self::TITLE, $html);
     }
 
+    public function testProjectListShowsPlaceholderAfterSummaryBudgetAndStillEvaluatesSelectedSheet(): void
+    {
+        $this->setHarbor('2.6.0');
+        $model = $this->container['reckonerSheetModel'];
+        $actor = $this->container['userSession']->getId();
+        $model->remove($this->sheet);
+        $lines = [...array_fill(0, 199, '// note'), '40 + 2'];
+        for ($i = 1; $i <= 11; $i++) {
+            $sheet = $model->createWithLines(null, $this->project, 'Estimate '.$i, $lines, $actor);
+        }
+
+        $this->page(['item' => $sheet]);
+        [, $data] = $this->kit()->call;
+        $this->assertSame(
+            [...array_fill(0, 10, '200 lines · 42'), '200 lines · Open to calculate'],
+            array_column($data['items'], 'snippet'),
+        );
+        $this->assertSame($sheet, $data['selected']);
+        $this->assertStringContainsString('<th scope="row">200</th>', $data['readHtml']);
+        $this->assertStringContainsString('<output>42</output>', $data['readHtml']);
+    }
+
     public function testEmptyHarborListKeepsSourceLinksAndSkipsPaneShell(): void
     {
         $this->container['reckonerSheetModel']->remove($this->sheet);
