@@ -3,6 +3,7 @@
 namespace Kanboard\Plugin\Reckoner;
 
 use Kanboard\Core\Plugin\Base;
+use Kanboard\Plugin\Reckoner\Api\ReckonerProcedure;
 use Kanboard\Plugin\Reckoner\Model\Evaluator;
 use Kanboard\Plugin\Reckoner\Model\Formatter;
 use Kanboard\Plugin\Reckoner\Model\LineModel;
@@ -13,6 +14,8 @@ use Kanboard\Plugin\Reckoner\Model\SystemClock;
 
 class Plugin extends Base
 {
+    public const RPC_METHODS = ['getTaskSheets', 'getProjectSheets', 'getSheet'];
+
     public function initialize()
     {
         $this->container['reckonerClock'] = static fn () => new SystemClock();
@@ -25,6 +28,15 @@ class Plugin extends Base
         $this->container['reckonerSheetAccess'] = static fn ($container) => new SheetAccess($container);
         $this->container['reckonerSheetModel'] = static fn ($container) => new SheetModel($container);
         $this->container['reckonerLineModel'] = static fn ($container) => new LineModel($container);
+
+        if (isset($this->container['api'])) {
+            $procedure = new ReckonerProcedure($this->container);
+            $this->api->getProcedureHandler()
+                ->withCallback('getTaskSheets', fn ($task_id) => $procedure->getTaskSheets($task_id))
+                ->withCallback('getProjectSheets', fn ($project_id, $include_task_sheets = false) =>
+                    $procedure->getProjectSheets($project_id, $include_task_sheets))
+                ->withCallback('getSheet', fn ($sheet_id) => $procedure->getSheet($sheet_id));
+        }
     }
 
     public function getPluginName()
