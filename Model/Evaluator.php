@@ -215,9 +215,19 @@ final class Evaluator
         $this->checkOffset($days, $workingDays);
         if (!$workingDays) {
             $date = $date->modify(sprintf('%+d days', (int) $days));
-        } else {
-            $step = $days < 0 ? '-1 day' : '+1 day';
-            for ($remaining = abs((int) $days); $remaining > 0;) {
+        } elseif ($days !== 0.0) {
+            $direction = $days < 0 ? -1 : 1;
+            $remaining = abs((int) $days);
+
+            // From a weekend, leave at least one working day to land on a weekday.
+            $weeks = intdiv((int) $date->format('N') > 5 ? $remaining - 1 : $remaining, 5);
+            if ($weeks > 0) {
+                $date = $date->modify(sprintf('%+d days', $direction * $weeks * 7));
+                $remaining -= $weeks * 5;
+            }
+
+            $step = $direction < 0 ? '-1 day' : '+1 day';
+            while ($remaining > 0) {
                 $date = $date->modify($step);
                 if ((int) $date->format('N') <= 5) {
                     $remaining--;
@@ -239,9 +249,7 @@ final class Evaluator
             throw new EvalError('Division by zero');
         }
 
-        $result = $base ** $exponent;
-        // The exponent boundary fixture explicitly allows 2^1000 above the result cap.
-        return $base === 2.0 && $exponent === (float) Limits::EXPONENT_MAX ? $result : $this->checked($result);
+        return $this->checked($base ** $exponent);
     }
 
     /** @param array<int, Value> $refs */

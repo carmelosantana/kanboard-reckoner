@@ -44,6 +44,47 @@ final class EvaluatorTest extends TestCase
         $this->assertEqualsWithDelta($amount, $value->amount, max(1e-11, abs($amount) * 5e-12));
     }
 
+    public function testWorkingDayShiftsMatchDailyWalk(): void
+    {
+        $monday = new \DateTimeImmutable('2026-11-23', new \DateTimeZone('UTC'));
+        $offsets = [...range(-30, 30), -3650, -3649, 3649, 3650];
+
+        for ($weekday = 0; $weekday < 7; $weekday++) {
+            $start = $monday->modify("+$weekday days");
+            $evaluator = new Evaluator(new FixedClock($start->format('Y-m-d')));
+
+            foreach ($offsets as $offset) {
+                $expression = sprintf('today %s %dwd', $offset < 0 ? '-' : '+', abs($offset));
+                $result = $evaluator->evaluate($expression);
+                $expected = self::walkWorkingDays($start, $offset);
+                $this->assertSame($expected->format('Y-m-d'), $result->date?->format('Y-m-d'), $start->format('Y-m-d') . " $expression");
+            }
+        }
+    }
+
+    public function testLargeWorkingDayShiftsStayFast(): void
+    {
+        $evaluator = new Evaluator(new FixedClock('2026-11-27'));
+
+        $start = hrtime(true);
+        for ($i = 0; $i < 200; $i++) {
+            $evaluator->evaluate('today + 3650wd');
+        }
+        $this->assertLessThan(0.2, (hrtime(true) - $start) / 1e9);
+    }
+
+    private static function walkWorkingDays(\DateTimeImmutable $date, int $days): \DateTimeImmutable
+    {
+        $step = $days < 0 ? '-1 day' : '+1 day';
+        for ($remaining = abs($days); $remaining > 0;) {
+            $date = $date->modify($step);
+            if ((int) $date->format('N') <= 5) {
+                $remaining--;
+            }
+        }
+        return $date;
+    }
+
     public function testResolvesTypedLineReferencesInsideExpressions(): void
     {
         $evaluator = new Evaluator(new FixedClock('2026-11-27'));
