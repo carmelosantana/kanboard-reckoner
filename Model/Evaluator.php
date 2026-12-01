@@ -12,18 +12,26 @@ final class Evaluator
     public function evaluate(string $expression, array $refs = []): Value
     {
         $tree = (new Parser((new Lexer())->tokenize($expression)))->parse();
-        [$value] = $this->evaluateNode($tree);
+        [$value] = $this->evaluateNode($tree, $refs);
 
         // A working-day offset uses its own unit internally while evaluating dates.
         return $value->unit === 'wd' ? Value::dayCount($value->amount) : $value;
     }
 
-    /** @return array{Value, bool} Value and whether it came from postfix percent. */
-    private function evaluateNode(array $node): array
+    /**
+     * @param array<int, Value> $refs
+     * @return array{Value, bool} Value and whether it came from postfix percent.
+     */
+    private function evaluateNode(array $node, array $refs): array
     {
         switch ($node[0]) {
             case 'number':
                 return [Value::number($node[1]), false];
+
+            case 'reference':
+                // PHP converts in-range decimal string keys to integers without clamping oversized keys.
+                $line = ltrim(substr($node[1], 1), '0');
+                return [$refs[$line] ?? throw new EvalError($node[1] . ' has no value'), false];
 
             case 'duration':
                 return [Value::duration($node[1]), false];
@@ -45,11 +53,11 @@ final class Evaluator
                 return [Value::date($this->shiftDate($today, $days, false)), false];
 
             case 'quantity':
-                [$value] = $this->evaluateNode($node[1]);
+                [$value] = $this->evaluateNode($node[1], $refs);
                 return [Value::quantity($this->plainNumber($value), $node[2]), false];
 
             case 'convert':
-                [$value] = $this->evaluateNode($node[1]);
+                [$value] = $this->evaluateNode($node[1], $refs);
                 if ($value->kind !== 'quantity' || $value->unit === 'wd') {
                     throw new EvalError('Expected a quantity');
                 }
@@ -60,28 +68,29 @@ final class Evaluator
                 return [Value::quantity($this->checked($amount), $node[2]), false];
 
             case 'negate':
-                [$value, $percent] = $this->evaluateNode($node[1]);
+                [$value, $percent] = $this->evaluateNode($node[1], $refs);
                 return [$this->withAmount($value, -$value->amount), $percent];
 
             case 'percent':
-                [$value] = $this->evaluateNode($node[1]);
+                [$value] = $this->evaluateNode($node[1], $refs);
                 return [Value::number($this->plainNumber($value) / 100), true];
 
             case 'binary':
-                return [$this->binary($node[1], $node[2], $node[3]), false];
+                return [$this->binary($node[1], $node[2], $node[3], $refs), false];
 
             case 'function':
-                return [Value::number($this->checked($this->call($node[1], $node[2]))), false];
+                return [Value::number($this->checked($this->call($node[1], $node[2], $refs))), false];
 
             default:
                 throw new EvalError('Not understood');
         }
     }
 
-    private function binary(string $operator, array $left, array $right): Value
+    /** @param array<int, Value> $refs */
+    private function binary(string $operator, array $left, array $right, array $refs): Value
     {
-        [$a, $leftPercent] = $this->evaluateNode($left);
-        [$b, $rightPercent] = $this->evaluateNode($right);
+        [$a, $leftPercent] = $this->evaluateNode($left, $refs);
+        [$b, $rightPercent] = $this->evaluateNode($right, $refs);
 
         return match ($operator) {
             '+', '-' => $this->add($a, $b, $operator === '+' ? 1 : -1, $rightPercent),
@@ -235,7 +244,8 @@ final class Evaluator
         return $base === 2.0 && $exponent === (float) Limits::EXPONENT_MAX ? $result : $this->checked($result);
     }
 
-    private function call(string $name, array $arguments): float
+    /** @param array<int, Value> $refs */
+    private function call(string $name, array $arguments, array $refs): float
     {
         if (count($arguments) !== 1 && $name !== 'min' && $name !== 'max') {
             throw new EvalError('Not understood');
@@ -243,7 +253,7 @@ final class Evaluator
 
         $amounts = [];
         foreach ($arguments as $argument) {
-            [$value] = $this->evaluateNode($argument);
+            [$value] = $this->evaluateNode($argument, $refs);
             $amounts[] = $this->plainNumber($value);
         }
 

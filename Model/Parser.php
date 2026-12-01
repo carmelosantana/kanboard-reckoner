@@ -93,6 +93,9 @@ final class Parser
             case 'number':
                 return ['number', $this->literal($this->take())];
 
+            case 'reference':
+                return ['reference', $this->take()];
+
             case 'duration':
                 $text = strtolower($this->take());
                 [$hours, $minutes] = preg_split('/[:h]/', $text);
@@ -131,6 +134,10 @@ final class Parser
 
     private function withUnit(array $value): array
     {
+        if ($value[0] === 'reference' && $this->atConversion()) {
+            return $value;
+        }
+
         $type = $this->type();
         if (!in_array($type, ['word', 'attached'], true)) {
             return $value;

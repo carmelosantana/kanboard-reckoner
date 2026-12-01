@@ -3,13 +3,26 @@
 namespace Kanboard\Plugin\Reckoner;
 
 use Kanboard\Core\Plugin\Base;
+use Kanboard\Plugin\Reckoner\Model\Evaluator;
+use Kanboard\Plugin\Reckoner\Model\Formatter;
 use Kanboard\Plugin\Reckoner\Model\LineModel;
+use Kanboard\Plugin\Reckoner\Model\SheetAccess;
+use Kanboard\Plugin\Reckoner\Model\SheetEvaluator;
 use Kanboard\Plugin\Reckoner\Model\SheetModel;
+use Kanboard\Plugin\Reckoner\Model\SystemClock;
 
 class Plugin extends Base
 {
     public function initialize()
     {
+        $this->container['reckonerClock'] = static fn () => new SystemClock();
+        $this->container['reckonerEvaluator'] = static fn ($container) => new Evaluator($container['reckonerClock']);
+        $this->container['reckonerFormatter'] = static fn () => new Formatter();
+        $this->container['reckonerSheetEvaluator'] = static fn ($container) => new SheetEvaluator(
+            $container['reckonerEvaluator'],
+            $container['reckonerClock']
+        );
+        $this->container['reckonerSheetAccess'] = static fn ($container) => new SheetAccess($container);
         $this->container['reckonerSheetModel'] = static fn ($container) => new SheetModel($container);
         $this->container['reckonerLineModel'] = static fn ($container) => new LineModel($container);
     }

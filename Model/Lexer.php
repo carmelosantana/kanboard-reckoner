@@ -34,7 +34,10 @@ final class Lexer
 
             $inFunction = end($scopes) === true;
             $numberPattern = $inFunction ? self::NUMBER : self::GROUPED_NUMBER;
-            if (preg_match('/\G[0-9]{4}-[0-9]{2}-[0-9]{2}(?![0-9.])/', $expression, $match, 0, $position)) {
+            if ($char === '#' && preg_match('/\G#[0-9]+/', $expression, $match, 0, $position)) {
+                $type = 'reference';
+                $text = $match[0];
+            } elseif (preg_match('/\G[0-9]{4}-[0-9]{2}-[0-9]{2}(?![0-9.])/', $expression, $match, 0, $position)) {
                 $type = 'date';
                 $text = $match[0];
             } elseif (preg_match('/\G(?:[0-9]+:[0-9]{2}|[0-9]+(?:\.[0-9]+)?h[ \t]*[0-9]+m)(?![0-9a-z.])/i', $expression, $match, 0, $position)) {
