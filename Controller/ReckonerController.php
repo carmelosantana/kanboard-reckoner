@@ -23,6 +23,17 @@ class ReckonerController extends BaseController
         ]));
     }
 
+    public function panel(): void
+    {
+        if ($this->request->getMethod() !== 'GET' || !$this->userModel->isActive($this->userSession->getId())) {
+            throw AccessForbiddenException::getInstance()->withoutLayout();
+        }
+
+        $this->response->html($this->template->render('Reckoner:reckoner/panel', [
+            'csrfToken' => $this->token->getReusableCSRFToken(),
+        ]));
+    }
+
     public function evaluate(): void
     {
         $this->respondToJson($this->evaluateBody(...));

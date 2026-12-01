@@ -3,6 +3,7 @@
 namespace Kanboard\Plugin\Reckoner;
 
 use Kanboard\Core\Plugin\Base;
+use Kanboard\Plugin\Harbor\Action\ActionRegistry;
 use Kanboard\Plugin\Reckoner\Api\ReckonerProcedure;
 use Kanboard\Plugin\Reckoner\Helper\ReckonerHelper;
 use Kanboard\Plugin\Reckoner\Model\Evaluator;
@@ -30,6 +31,10 @@ class Plugin extends Base
         $this->container['reckonerSheetModel'] = static fn ($container) => new SheetModel($container);
         $this->container['reckonerLineModel'] = static fn ($container) => new LineModel($container);
 
+        if (isset($this->container['hook'])) {
+            $this->registerHarborHooks();
+        }
+
         if (isset($this->container['helper'])) {
             $this->registerWeb();
         }
@@ -42,6 +47,75 @@ class Plugin extends Base
                     $procedure->getProjectSheets($project_id, $include_task_sheets))
                 ->withCallback('getSheet', fn ($sheet_id) => $procedure->getSheet($sheet_id));
         }
+    }
+
+    private function registerHarborHooks(): void
+    {
+        $this->hook->on('kit:modules', static fn (string $controller, ?string $plugin): array =>
+            $plugin === 'Reckoner' ? ['float', 'panes'] : []);
+        $this->hook->on('kit:actions', $this->harborActions(...));
+        $this->hook->on('harbor:phone:tabs', static fn (): ?array =>
+            method_exists(ActionRegistry::class, 'forDock') ? null : [
+                'id' => 'reckoner',
+                'label' => t('Reckoner'),
+                'icon' => 'calculator',
+                'url' => '?controller=ReckonerController&action=index&plugin=Reckoner',
+                'order' => 50,
+            ]);
+    }
+
+    private function harborActions(): array
+    {
+        $plugin = ['plugin' => 'Reckoner'];
+        return [
+            [
+                'id' => 'reckoner.open',
+                'label' => t('Reckoner'),
+                'slot' => 'dock',
+                'key' => '=',
+                'when' => '',
+                'route' => ['ReckonerController', 'index', $plugin],
+                'panel' => ['ReckonerController', 'panel', $plugin],
+                'order' => 100,
+                'risk' => 'read',
+                'stepUp' => false,
+                'icon' => 'calculator',
+                'can' => fn (array $entity, array $user): bool => $this->userModel->isActive((int) ($user['id'] ?? 0)),
+            ],
+            [
+                'id' => 'reckoner.sheet.new',
+                'label' => t('New sheet'),
+                'slot' => 'reckoner.task',
+                'key' => null,
+                'when' => '',
+                'route' => ['SheetController', 'create', $plugin],
+                'risk' => 'reversible',
+                'stepUp' => false,
+                'icon' => 'calculator',
+                'can' => function (array $entity, array $user): bool {
+                    $project = $this->reckonerSheetAccess->taskProject(
+                        (int) ($user['id'] ?? 0), (int) ($entity['task_id'] ?? 0), edit: true
+                    );
+                    return $project !== null && $project === (int) ($entity['project_id'] ?? $project);
+                },
+            ],
+            [
+                'id' => 'reckoner.sheet.delete',
+                'label' => t('Delete sheet'),
+                'slot' => 'reckoner.sheet.row',
+                'key' => null,
+                'when' => '',
+                'route' => ['SheetController', 'confirm', $plugin],
+                'risk' => 'consequential',
+                'stepUp' => false,
+                'can' => fn (array $entity, array $user): bool => $this->reckonerSheetAccess->editableSheet(
+                    (int) ($user['id'] ?? 0),
+                    (int) ($entity['sheet_id'] ?? 0),
+                    projectId: isset($entity['project_id']) ? (int) $entity['project_id'] : null,
+                    taskId: isset($entity['task_id']) ? (int) $entity['task_id'] : null
+                ) !== null,
+            ],
+        ];
     }
 
     private function registerWeb(): void
@@ -65,7 +139,10 @@ class Plugin extends Base
             $plugin = $this->router->getPlugin();
             $isTaskView = $plugin === '' && $this->router->getController() === 'TaskViewController'
                 && $this->router->getAction() === 'show';
-            if ($plugin === 'Reckoner' || $isTaskView) {
+            $hasDock = isset($this->container['harborActionRegistry'])
+                && method_exists(ActionRegistry::class, 'forDock')
+                && $this->userModel->isActive($this->userSession->getId());
+            if ($plugin === 'Reckoner' || $isTaskView || $hasDock) {
                 $this->hook->on('template:layout:css', ['template' => 'plugins/Reckoner/Assets/css/reckoner.css']);
                 $this->hook->on('template:layout:js', ['template' => 'plugins/Reckoner/Assets/js/reckoner.js']);
             }

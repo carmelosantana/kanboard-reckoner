@@ -41,11 +41,12 @@
         el.textContent = result.kind === 'error' ? result.error : result.text ?? '';
     }
 
-    async function post(url, token, body) {
+    async function post(url, token, body, signal) {
         const response = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             body: JSON.stringify({ csrf_token: token, ...body }),
+            signal,
         });
         const result = await response.json();
         if (!response.ok) {
@@ -55,9 +56,12 @@
     }
 
     function mount(page) {
+        const lifetime = new AbortController();
+        const { signal } = lifetime;
         const find = selector => page.querySelector(selector);
-        const expression = find('#reckoner-expression');
+        const listen = (element, type, callback) => element.addEventListener(type, callback, { signal });
         const calculation = find('[data-reckoner-calculate]');
+        const expression = calculation.querySelector('input');
         const result = find('[data-reckoner-result]');
         const sub = find('[data-reckoner-sub]');
         const copy = find('[data-reckoner-copy]');
@@ -84,17 +88,17 @@
         function drawTape() {
             emptyTape.hidden = tape.length > 0;
             saveOptions.hidden = tape.length === 0;
-            tapeList.replaceChildren(...tape.map(entry => {
+            tapeList.replaceChildren(...tape.map((entry, index) => {
                 const item = document.createElement('li');
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'btn';
+                button.dataset.reckonerTapeIndex = index;
                 const source = document.createElement('span');
                 source.textContent = entry.expression;
                 const value = document.createElement('span');
                 renderResult(value, entry);
                 button.append(source, value);
-                button.addEventListener('click', () => useExpression(entry.expression));
                 item.append(button);
                 return item;
             }));
@@ -108,17 +112,17 @@
 
         async function evaluate(version, addToTape = false) {
             const source = expression.value;
-            if (version !== requestVersion || !source.trim()) {
+            if (signal.aborted || version !== requestVersion || !source.trim()) {
                 return;
             }
 
             let payload;
             try {
-                payload = await post(reckonerEvaluate, reckonerCsrf, { expression: source });
+                payload = await post(reckonerEvaluate, reckonerCsrf, { expression: source }, signal);
             } catch {
                 payload = { kind: 'error', error: reckonerRequestError };
             }
-            if (version !== requestVersion) {
+            if (signal.aborted || version !== requestVersion) {
                 return;
             }
             show(payload);
@@ -142,12 +146,18 @@
             inputChanged();
         }
 
-        expression.addEventListener('input', inputChanged);
-        calculation.addEventListener('submit', event => {
+        listen(tapeList, 'click', event => {
+            const button = event.target.closest('[data-reckoner-tape-index]');
+            if (button) {
+                useExpression(tape[button.dataset.reckonerTapeIndex].expression);
+            }
+        });
+        listen(expression, 'input', inputChanged);
+        listen(calculation, 'submit', event => {
             event.preventDefault();
             evaluate(++requestVersion, true);
         });
-        copy.addEventListener('click', async () => {
+        listen(copy, 'click', async () => {
             try {
                 await navigator.clipboard.writeText(result.textContent);
                 copyStatus.textContent = page.dataset.reckonerCopied;
@@ -157,14 +167,14 @@
         });
 
         for (const example of page.querySelectorAll('[data-reckoner-example]')) {
-            example.addEventListener('click', () => useExpression(example.dataset.reckonerExample));
+            listen(example, 'click', () => useExpression(example.dataset.reckonerExample));
         }
 
         const keypad = find('[data-reckoner-keypad]');
         keypad.open = globalThis.matchMedia(narrowScreen).matches;
         const operators = { '÷': '/', '×': '*', '−': '-' };
         for (const button of keypad.querySelectorAll('[data-reckoner-key]')) {
-            button.addEventListener('click', () => {
+            listen(button, 'click', () => {
                 const key = button.dataset.reckonerKey;
                 if (key === '=') {
                     calculation.requestSubmit();
@@ -184,7 +194,7 @@
             });
         }
 
-        saveForm.addEventListener('submit', async event => {
+        listen(saveForm, 'submit', async event => {
             event.preventDefault();
             const submit = saveForm.querySelector('button[type="submit"]');
             const form = new FormData(saveForm);
@@ -201,7 +211,7 @@
                     [form.get('owner')]: ownerId,
                     title: form.get('title'),
                     lines: Array.from(tape, entry => entry.expression).reverse(),
-                });
+                }, signal);
                 if (payload.kind === 'error') {
                     saveStatus.textContent = payload.error || reckonerRequestError;
                     return;
@@ -217,6 +227,7 @@
         });
 
         drawTape();
+        return () => lifetime.abort();
     }
 
     function enhanceSheet(form) {
@@ -408,7 +419,21 @@
     globalThis.Reckoner = { debounce, tapePush, tapeLoad, renderResult };
     if (typeof document !== 'undefined') {
         const start = () => {
-            document.querySelectorAll('[data-reckoner-evaluate]').forEach(mount);
+            document.querySelectorAll('[data-reckoner-evaluate]:not([data-reckoner-dock])').forEach(mount);
+            let unmountDock;
+            document.addEventListener('harbor:dock:panel-open', event => {
+                if (event.detail?.id === 'reckoner.open') {
+                    const panel = document.querySelector('[data-reckoner-dock]');
+                    unmountDock?.();
+                    unmountDock = panel ? mount(panel) : undefined;
+                }
+            });
+            document.addEventListener('harbor:dock:panel-close', event => {
+                if (event.detail?.id === 'reckoner.open') {
+                    unmountDock?.();
+                    unmountDock = undefined;
+                }
+            });
             const mounted = new WeakSet();
             const selector = '[data-reckoner-editor]';
             function mountOnce(editor) {
