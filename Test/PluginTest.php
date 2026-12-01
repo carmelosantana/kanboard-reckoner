@@ -2,6 +2,8 @@
 
 namespace Kanboard\Plugin\Reckoner\Test;
 
+use JsonRPC\ProcedureHandler;
+use JsonRPC\Server;
 use Kanboard\Plugin\Reckoner\Plugin;
 use PHPUnit\Framework\TestCase;
 use Pimple\Container;
@@ -16,6 +18,22 @@ class PluginTest extends TestCase
     public function testVersionMatchesPluginJson(): void
     {
         $this->assertSame($this->manifest()['version'], (new Plugin(new Container()))->getPluginVersion());
+    }
+
+    public function testRegistersExactlyTheDocumentedRpcMethods(): void
+    {
+        $handler = new class extends ProcedureHandler {
+            public function registeredNames(): array
+            {
+                return array_keys($this->callbacks);
+            }
+        };
+        $container = new Container();
+        $container['api'] = new Server(procedureHandler: $handler);
+
+        (new Plugin($container))->initialize();
+
+        $this->assertEqualsCanonicalizing(Plugin::RPC_METHODS, $handler->registeredNames());
     }
 
     public function testRecommendsHarborWithBareVersion(): void

@@ -6,6 +6,7 @@ use DateTimeZone;
 use Kanboard\Model\TimezoneModel;
 use Kanboard\Plugin\Reckoner\Model\FixedClock;
 use Kanboard\Plugin\Reckoner\Model\Formatter;
+use Kanboard\Plugin\Reckoner\Model\SheetEvaluator;
 use Kanboard\Plugin\Reckoner\Model\SystemClock;
 use Kanboard\Plugin\Reckoner\Plugin;
 use PHPUnit\Framework\TestCase;
@@ -63,6 +64,13 @@ class SheetEvaluatorTest extends TestCase
         $this->assertSame('Fri · in 14 days', $rows[3]['sub']);
         $this->assertSame('2,000 m', $rows[5]['text']);
         $this->assertSame('1', $rows[7]['text']);
+    }
+
+    public function testLastResultSkipsNotesErrorsAndBlanksAndKeepsZero(): void
+    {
+        $this->assertSame('0', SheetEvaluator::lastResult($this->evaluate(['5', '0', '// note', '1 / 0', ''])));
+        $this->assertSame('', SheetEvaluator::lastResult($this->evaluate(['// note', '1 / 0', ''])));
+        $this->assertSame('', SheetEvaluator::lastResult([]));
     }
 
     public function testNotesAndBlankLinesStillRequireValidBoundedText(): void

@@ -5,7 +5,7 @@ namespace Kanboard\Plugin\Reckoner\Test;
 use Kanboard\Core\Controller\Runner;
 use Kanboard\Core\Http\Request;
 use Kanboard\Core\Http\Response;
-use Kanboard\Core\Plugin\SchemaHandler;
+use Kanboard\Core\Plugin\Loader;
 use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\Harbor\Action\ActionRegistry;
 use Kanboard\Plugin\Reckoner\Plugin;
@@ -20,27 +20,12 @@ class HarborWiringTest extends Base
         (new Plugin($this->container))->initialize();
     }
 
-    public function testActionDescriptorsAndPermissionsWithOptionalHarborRegistry(): void
+    public function testDockActionWithOptionalHarborRegistry(): void
     {
-        (new SchemaHandler($this->container))->loadSchema('Reckoner');
-        $project = $this->container['projectModel']->create(['name' => 'Workspace']);
-        $foreignProject = $this->container['projectModel']->create(['name' => 'Other workspace']);
-        $task = $this->container['taskCreationModel']->create(['title' => 'Task', 'project_id' => $project]);
         $member = $this->actor('member');
-        $viewer = $this->actor('viewer');
         $inactive = $this->actor('inactive', false);
-        $roles = $this->container['projectUserRoleModel'];
-        $roles->addUser($project, $member['id'], Role::PROJECT_MEMBER);
-        $roles->addUser($project, $viewer['id'], Role::PROJECT_VIEWER);
-        $roles->addUser($foreignProject, $member['id'], Role::PROJECT_MEMBER);
-        $sheets = $this->container['reckonerSheetModel'];
-        $sheet = $sheets->createForTask($task, 'Estimate', $member['id']);
-        $foreignSheet = $sheets->createForProject($foreignProject, 'Other estimate', $member['id']);
-
         $plugin = ['plugin' => 'Reckoner'];
-        $context = ['task_id' => $task, 'project_id' => $project];
-        $row = ['sheet_id' => $sheet] + $context;
-        $expected = [[
+        $expected = [
             'id' => 'reckoner.open',
             'label' => 'Reckoner',
             'slot' => 'dock',
@@ -52,64 +37,44 @@ class HarborWiringTest extends Base
             'risk' => 'read',
             'stepUp' => false,
             'icon' => 'calculator',
-        ], [
-            'id' => 'reckoner.sheet.new',
-            'label' => 'New sheet',
-            'slot' => 'reckoner.task',
-            'key' => null,
-            'when' => '',
-            'route' => ['SheetController', 'create', $plugin],
-            'risk' => 'reversible',
-            'stepUp' => false,
-            'icon' => 'calculator',
-        ], [
-            'id' => 'reckoner.sheet.delete',
-            'label' => 'Delete sheet',
-            'slot' => 'reckoner.sheet.row',
-            'key' => null,
-            'when' => '',
-            'route' => ['SheetController', 'confirm', $plugin],
-            'risk' => 'consequential',
-            'stepUp' => false,
-        ]];
+        ];
 
         $actions = ($this->listener('kit:actions'))();
-        $this->assertCount(count($expected), $actions);
-        $callbacks = [];
-        foreach ($expected as $index => $descriptor) {
-            $action = $actions[$index];
-            $this->assertSame($descriptor, array_diff_key($action, ['can' => true]));
-            $this->assertIsCallable($action['can'] ?? null);
-            $this->assertMatchesRegularExpression('/\A[a-z][a-z0-9]*(\.[a-z0-9-]+)+\z/', $action['id']);
-            $callbacks[$action['id']] = $action['can'];
-        }
+        $this->assertSame(['reckoner.open'], array_column($actions, 'id'));
+        $action = $actions[0];
+        $this->assertSame($expected, array_diff_key($action, ['can' => true]));
+        $this->assertIsCallable($action['can'] ?? null);
+        $this->assertTrue($action['can']([], $member));
+        $this->assertFalse($action['can']([], $inactive));
+        $this->assertFalse($action['can']([], []));
 
-        $entities = ['reckoner.open' => [], 'reckoner.sheet.new' => $context, 'reckoner.sheet.delete' => $row];
-        $allowed = static fn (string $id, array $entity, array $user): bool => $callbacks[$id]($entity, $user);
         if (class_exists(ActionRegistry::class)) {
             $registry = new ActionRegistry($this->container);
-            foreach ($expected as $descriptor) {
-                $entity = $entities[$descriptor['id']];
-                $this->assertCount(1, $actions = $registry->forSlot($descriptor['slot'], $entity, $member));
-                $descriptor['route'] += array_intersect_key($entity, $context);
-                $this->assertSame($descriptor + ['disabled' => false], array_diff_key($actions[0], ['can' => true]));
-            }
+            $this->assertCount(1, $dock = $registry->forSlot('dock', [], $member));
+            $this->assertSame($expected + ['disabled' => false], array_diff_key($dock[0], ['can' => true]));
             $this->assertSame([], $registry->forSlot('dock', [], $inactive));
-            $allowed = static fn (string $id, array $entity, array $user): bool => $registry->execute($id, $entity, $user) !== null;
+            $this->assertNotNull($registry->execute('reckoner.open', [], $member));
+            $this->assertNull($registry->execute('reckoner.open', [], $inactive));
         }
+    }
 
-        foreach ($entities as $id => $entity) {
-            $this->assertTrue($allowed($id, $entity, $member));
+    public function testPageAndDockRenderTheSameKeypad(): void
+    {
+        $this->container['pluginLoader'] = $this->createStub(Loader::class);
+        $template = $this->container['template'];
+        $page = $template->render('Reckoner:reckoner/index', ['csrfToken' => 'token']);
+        $panel = $template->render('Reckoner:reckoner/panel', ['csrfToken' => 'token']);
+
+        preg_match_all('/data-reckoner-key="([^"]+)"/', $page, $pageKeys);
+        preg_match_all('/data-reckoner-key="([^"]+)"/', $panel, $panelKeys);
+
+        $this->assertSame(['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '0', '.', '%', '+', '(', ')', '⌫', '='],
+            $pageKeys[1]);
+        $this->assertSame($pageKeys[1], $panelKeys[1]);
+        foreach (['expression', 'title', 'owner', 'owner-id'] as $field) {
+            $this->assertStringContainsString('id="reckoner-'.$field.'"', $page);
+            $this->assertStringContainsString('id="reckoner-dock-'.$field.'"', $panel);
         }
-        $this->assertFalse($allowed('reckoner.open', [], $inactive));
-        $this->assertFalse($allowed('reckoner.open', [], []));
-        foreach (['reckoner.sheet.new', 'reckoner.sheet.delete'] as $id) {
-            $entity = $entities[$id];
-            $this->assertFalse($allowed($id, $entity, $viewer));
-            $this->assertFalse($allowed($id, ['project_id' => $foreignProject] + $entity, $member));
-        }
-        $this->assertFalse($allowed('reckoner.sheet.delete', ['sheet_id' => $foreignSheet] + $row, $member));
-        $this->assertFalse($allowed('reckoner.sheet.delete', $context, $member));
     }
 
     /**

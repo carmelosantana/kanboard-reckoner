@@ -42,6 +42,19 @@ final class SheetEvaluator
         return $rows;
     }
 
+    /** @param array<array{text: string}> $evaluatedLines */
+    public static function lastResult(array $evaluatedLines): string
+    {
+        $result = '';
+        foreach ($evaluatedLines as $line) {
+            if ($line['text'] !== '') {
+                $result = $line['text'];
+            }
+        }
+
+        return $result;
+    }
+
     private function nonExpressionKind(string $expression, string $trimmed): string
     {
         if (strlen($expression) > 4 * Limits::EXPRESSION_MAX_CHARS) {

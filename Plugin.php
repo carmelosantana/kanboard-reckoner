@@ -84,39 +84,6 @@ class Plugin extends Base
                 'icon' => 'calculator',
                 'can' => fn (array $entity, array $user): bool => $this->userModel->isActive((int) ($user['id'] ?? 0)),
             ],
-            [
-                'id' => 'reckoner.sheet.new',
-                'label' => t('New sheet'),
-                'slot' => 'reckoner.task',
-                'key' => null,
-                'when' => '',
-                'route' => ['SheetController', 'create', $plugin],
-                'risk' => 'reversible',
-                'stepUp' => false,
-                'icon' => 'calculator',
-                'can' => function (array $entity, array $user): bool {
-                    $project = $this->reckonerSheetAccess->taskProject(
-                        (int) ($user['id'] ?? 0), (int) ($entity['task_id'] ?? 0), edit: true
-                    );
-                    return $project !== null && $project === (int) ($entity['project_id'] ?? $project);
-                },
-            ],
-            [
-                'id' => 'reckoner.sheet.delete',
-                'label' => t('Delete sheet'),
-                'slot' => 'reckoner.sheet.row',
-                'key' => null,
-                'when' => '',
-                'route' => ['SheetController', 'confirm', $plugin],
-                'risk' => 'consequential',
-                'stepUp' => false,
-                'can' => fn (array $entity, array $user): bool => $this->reckonerSheetAccess->editableSheet(
-                    (int) ($user['id'] ?? 0),
-                    (int) ($entity['sheet_id'] ?? 0),
-                    projectId: isset($entity['project_id']) ? (int) $entity['project_id'] : null,
-                    taskId: isset($entity['task_id']) ? (int) $entity['task_id'] : null
-                ) !== null,
-            ],
         ];
     }
 
@@ -175,12 +142,7 @@ class Plugin extends Base
         $lines = [];
         foreach ($sheets as &$sheet) {
             $evaluated = $this->reckonerSheetEvaluator->evaluate($this->reckonerLineModel->expressions((int) $sheet['id']));
-            $sheet['last_result'] = '';
-            foreach ($evaluated as $line) {
-                if ($line['text'] !== '') {
-                    $sheet['last_result'] = $line['text'];
-                }
-            }
+            $sheet['last_result'] = SheetEvaluator::lastResult($evaluated);
             if ($selected !== null && $sheet['id'] === $selected['id']) {
                 $lines = $evaluated;
             }
