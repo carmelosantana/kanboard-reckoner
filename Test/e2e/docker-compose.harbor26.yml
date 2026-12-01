@@ -1,0 +1,4 @@
+services:
+  kanboard:
+    volumes:
+      - ../../../.worktrees/inbox-pane/Harbor:/var/www/app/plugins/Harbor:ro
