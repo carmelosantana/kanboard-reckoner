@@ -3,11 +3,15 @@
 namespace Kanboard\Plugin\Reckoner;
 
 use Kanboard\Core\Plugin\Base;
+use Kanboard\Plugin\Reckoner\Model\LineModel;
+use Kanboard\Plugin\Reckoner\Model\SheetModel;
 
 class Plugin extends Base
 {
     public function initialize()
     {
+        $this->container['reckonerSheetModel'] = static fn ($container) => new SheetModel($container);
+        $this->container['reckonerLineModel'] = static fn ($container) => new LineModel($container);
     }
 
     public function getPluginName()

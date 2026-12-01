@@ -1,0 +1,146 @@
+<?php
+
+namespace Kanboard\Plugin\Reckoner\Model;
+
+use InvalidArgumentException;
+use Kanboard\Core\Base;
+use PDO;
+use Throwable;
+
+final class SheetModel extends Base
+{
+    private const SELECT_SHEETS = '
+        SELECT s.*, COALESCE(s.project_id, t.project_id) AS owner_project_id
+        FROM reckoner_sheets AS s
+        LEFT JOIN tasks AS t ON t.id = s.task_id';
+
+    public function createForTask(int $taskId, string $title, int $userId): int
+    {
+        return $this->createWithLines($taskId, null, $title, [], $userId);
+    }
+
+    public function createForProject(int $projectId, string $title, int $userId): int
+    {
+        return $this->createWithLines(null, $projectId, $title, [], $userId);
+    }
+
+    public function createWithLines(?int $taskId, ?int $projectId, string $title, array $expressions, int $userId): int
+    {
+        if (($taskId === null) === ($projectId === null)) {
+            throw new InvalidArgumentException('A sheet requires exactly one owner.');
+        }
+        $title = $this->normalizeTitle($title);
+
+        $connection = $this->db->getConnection();
+        $owner = $taskId === null ? 'projects' : 'tasks';
+        $ownerColumn = $taskId === null ? 'project_id' : 'task_id';
+        $ownerId = $taskId ?? $projectId;
+
+        $sqlite = $connection->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+        if ($sqlite) {
+            // Acquire SQLite's write lock before the first read and avoid a lock upgrade.
+            $connection->exec('BEGIN IMMEDIATE');
+        } else {
+            $connection->beginTransaction();
+        }
+
+        try {
+            $lock = $connection->prepare("SELECT id FROM $owner WHERE id = ?" . ($sqlite ? '' : ' FOR UPDATE'));
+            $lock->execute([$ownerId]);
+            if ($lock->fetchColumn() === false) {
+                throw new InvalidArgumentException('Sheet owner does not exist.');
+            }
+
+            $count = $connection->prepare("SELECT COUNT(*) FROM reckoner_sheets WHERE $ownerColumn = ?");
+            $count->execute([$ownerId]);
+            if ((int) $count->fetchColumn() >= Limits::SHEETS_PER_OWNER_MAX) {
+                throw new SheetLimitException('Too many sheets for this owner.');
+            }
+
+            $now = time();
+            $insert = $connection->prepare(
+                'INSERT INTO reckoner_sheets (project_id, task_id, title, created_by, created_at, updated_by, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+            );
+            $insert->execute([$projectId, $taskId, $title, $userId, $now, $userId, $now]);
+            $sheetId = (int) $this->db->getLastId();
+            $this->reckonerLineModel->insertExpressions($sheetId, $expressions);
+
+            $connection->commit();
+            return $sheetId;
+        } catch (Throwable $exception) {
+            $this->db->cancelTransaction();
+            throw $exception;
+        }
+    }
+
+    public function get(int $sheetId): ?array
+    {
+        $sheet = $this->db->getConnection()->prepare(self::SELECT_SHEETS . ' WHERE s.id = ?');
+        $sheet->execute([$sheetId]);
+        return $sheet->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    public function listForTask(int $taskId): array
+    {
+        $sheets = $this->db->getConnection()->prepare(
+            self::SELECT_SHEETS . ' WHERE s.task_id = ? ORDER BY s.position, s.id'
+        );
+        $sheets->execute([$taskId]);
+        return $this->withLineCounts($sheets->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    public function listForProject(int $projectId, bool $includeTaskSheets, int $limit = 50, int $offset = 0): array
+    {
+        $where = $includeTaskSheets ? 's.project_id = ? OR t.project_id = ?' : 's.project_id = ?';
+        $sheets = $this->db->getConnection()->prepare(
+            self::SELECT_SHEETS . " WHERE $where
+                ORDER BY CASE WHEN s.task_id IS NULL THEN 0 ELSE 1 END, s.task_id, s.position, s.id
+                LIMIT ? OFFSET ?"
+        );
+        $parameter = 1;
+        $sheets->bindValue($parameter++, $projectId, PDO::PARAM_INT);
+        if ($includeTaskSheets) {
+            $sheets->bindValue($parameter++, $projectId, PDO::PARAM_INT);
+        }
+        $sheets->bindValue($parameter++, max(0, $limit), PDO::PARAM_INT);
+        $sheets->bindValue($parameter, max(0, $offset), PDO::PARAM_INT);
+        $sheets->execute();
+
+        return $this->withLineCounts($sheets->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    public function rename(int $sheetId, string $title, int $userId): bool
+    {
+        $update = $this->db->getConnection()->prepare(
+            'UPDATE reckoner_sheets SET title = ?, updated_by = ?, updated_at = ?, revision = revision + 1 WHERE id = ?'
+        );
+        $update->execute([$this->normalizeTitle($title), $userId, time(), $sheetId]);
+        return $update->rowCount() === 1;
+    }
+
+    public function remove(int $sheetId): bool
+    {
+        $delete = $this->db->getConnection()->prepare('DELETE FROM reckoner_sheets WHERE id = ?');
+        $delete->execute([$sheetId]);
+        return $delete->rowCount() === 1;
+    }
+
+    private function normalizeTitle(string $title): string
+    {
+        if (!mb_check_encoding($title, 'UTF-8') || str_contains($title, "\0")) {
+            throw new InvalidArgumentException('A sheet title must be valid UTF-8 without NUL bytes.');
+        }
+        $title = trim($title);
+        return $title === '' ? 'Untitled sheet' : mb_substr($title, 0, Limits::TITLE_MAX_CHARS, 'UTF-8');
+    }
+
+    private function withLineCounts(array $sheets): array
+    {
+        $counts = $this->reckonerLineModel->counts(array_column($sheets, 'id'));
+        foreach ($sheets as &$sheet) {
+            $sheet['line_count'] = $counts[$sheet['id']];
+        }
+        return $sheets;
+    }
+}
