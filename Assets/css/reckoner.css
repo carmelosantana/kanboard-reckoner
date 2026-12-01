@@ -1,0 +1,95 @@
+.reckoner-grid,
+.reckoner-main,
+.reckoner-keys {
+    display: grid;
+    gap: var(--space-3, .75rem);
+}
+
+.reckoner-grid {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+}
+
+.reckoner-grid .panel {
+    margin: 0;
+}
+
+.reckoner-grid input {
+    box-sizing: border-box;
+    width: 100%;
+}
+
+.reckoner-grid input,
+.reckoner-grid select {
+    margin-bottom: var(--space-2, .5rem);
+}
+
+.reckoner-result {
+    min-height: 3rem;
+    margin-bottom: var(--space-2, .5rem);
+    overflow-wrap: anywhere;
+}
+
+.reckoner-result output {
+    font-size: 1.75rem;
+    font-weight: 600;
+}
+
+.reckoner-sub {
+    color: var(--muted-foreground, #656565);
+}
+
+.reckoner-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2, .5rem);
+}
+
+.reckoner-keys {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-top: var(--space-2, .5rem);
+}
+
+.reckoner-keys button {
+    min-height: 2.75rem;
+}
+
+.reckoner-tape {
+    list-style: none;
+    padding: 0;
+}
+
+.reckoner-tape li + li {
+    margin-top: var(--space-1, .25rem);
+}
+
+.reckoner-tape button {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3, .75rem);
+    width: 100%;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.reckoner-tape button span:last-child {
+    flex-shrink: 0;
+    max-width: 50%;
+    text-align: end;
+}
+
+.reckoner-grid summary {
+    cursor: pointer;
+}
+
+.reckoner-grid [role="status"]:empty {
+    margin: 0;
+}
+
+@media (max-width: 40rem) {
+    .reckoner-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
