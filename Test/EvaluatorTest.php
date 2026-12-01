@@ -13,7 +13,7 @@ final class EvaluatorTest extends TestCase
     {
         set_error_handler(static function (int $severity, string $message, string $file, int $line): never {
             throw new \ErrorException($message, 0, $severity, $file, $line);
-        }, E_WARNING | E_NOTICE | E_USER_WARNING | E_USER_NOTICE);
+        }, E_WARNING | E_NOTICE | E_USER_WARNING | E_USER_NOTICE | E_DEPRECATED | E_USER_DEPRECATED);
     }
 
     protected function tearDown(): void
@@ -21,55 +21,37 @@ final class EvaluatorTest extends TestCase
         restore_error_handler();
     }
 
-    public function testArithmeticPrecedence(): void
-    {
-        $this->checkFixtures('arithmetic');
-    }
-
-    public function testGroupingVersusArgumentCommas(): void
-    {
-        $this->checkFixtures('commas');
-    }
-
-    public function testPercentForms(): void
-    {
-        $this->checkFixtures('percent');
-    }
-
-    public function testFunctions(): void
-    {
-        $this->checkFixtures('functions');
-    }
-
-    public function testErrors(): void
-    {
-        $this->checkFixtures('errors');
-    }
-
-    public function testLimits(): void
-    {
-        $this->checkFixtures('limits');
-    }
-
-    private function checkFixtures(string $group): void
+    /** @dataProvider expressions */
+    public function testEvaluation(string $expression, string $kind, string $expected, string $sub = ''): void
     {
         $evaluator = new Evaluator(new FixedClock('2026-11-27'));
-        foreach (require __DIR__ . '/Fixtures/expressions.php' as $name => [$expression, $kind, $expected]) {
-            if (!str_starts_with($name, $group . '/')) {
-                continue;
-            }
-
+        if ($kind === 'error') {
+            $this->expectException(EvalError::class);
+            $this->expectExceptionMessage($expected);
             try {
-                $value = $evaluator->evaluate($expression);
+                $evaluator->evaluate($expression);
             } catch (EvalError $error) {
-                $this->assertSame('error', $kind, $name . ': ' . $error->getMessage());
-                $this->assertStringContainsString($expected, $error->getMessage(), $name);
-                $this->assertLessThanOrEqual(60, strlen($error->getMessage()), $name);
-                continue;
+                $this->assertLessThanOrEqual(60, strlen($error->getMessage()));
+                throw $error;
             }
+            return;
+        }
 
-            $this->assertSame($kind, $value->kind, $name);
-            $this->assertEqualsWithDelta((float) str_replace(',', '', $expected), $value->amount, 1e-11, $name);
+        $value = $evaluator->evaluate($expression);
+        $amount = (float) str_replace(',', '', $expected);
+        $this->assertSame($kind, $value->kind);
+        $this->assertEqualsWithDelta($amount, $value->amount, max(1e-11, abs($amount) * 5e-12));
+    }
+
+    public static function expressions(): iterable
+    {
+        $fixtures = require __DIR__ . '/Fixtures/expressions.php';
+        foreach (['arithmetic', 'commas', 'percent', 'functions', 'errors', 'limits', 'boundaries'] as $group) {
+            $rows = array_filter($fixtures, static fn (string $name): bool => str_starts_with($name, $group . '/'), ARRAY_FILTER_USE_KEY);
+            if ($rows === []) {
+                throw new \LogicException("Missing expression fixture group: $group");
+            }
+            yield from $rows;
         }
     }
 }

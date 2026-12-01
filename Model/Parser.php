@@ -36,12 +36,32 @@ final class Parser
 
     private function product(int $depth): array
     {
-        $left = $this->unary($depth);
+        $left = $this->conversion($depth);
         while (in_array($this->type(), ['*', '/', 'of'], true)) {
             $operator = strtolower($this->take());
-            $left = ['binary', $operator, $left, $this->unary($depth)];
+            $left = ['binary', $operator, $left, $this->conversion($depth)];
         }
         return $left;
+    }
+
+    private function conversion(int $depth): array
+    {
+        $value = $this->unary($depth);
+        if (!$this->atConversion()) {
+            return $value;
+        }
+
+        $this->take();
+        if ($this->type() !== 'word') {
+            throw new EvalError('Expected a unit');
+        }
+        return ['convert', $value, $this->take()];
+    }
+
+    private function atConversion(): bool
+    {
+        return $this->type() === 'word'
+            && in_array(strtolower($this->tokens[$this->position][1]), ['to', 'in'], true);
     }
 
     private function unary(int $depth): array
@@ -54,7 +74,7 @@ final class Parser
             return ['negate', $this->unary($depth + 1)];
         }
 
-        $left = $this->primary($depth);
+        $left = $this->withUnit($this->primary($depth));
         if ($this->type() === '%') {
             $this->take();
             $left = ['percent', $left];
@@ -71,11 +91,19 @@ final class Parser
     {
         switch ($this->type()) {
             case 'number':
-                $amount = (float) str_replace(',', '', $this->take());
-                if (!is_finite($amount) || $amount > Limits::LITERAL_ABS_MAX) {
-                    throw new EvalError('Number too large');
+                return ['number', $this->literal($this->take())];
+
+            case 'duration':
+                $text = strtolower($this->take());
+                [$hours, $minutes] = preg_split('/[:h]/', $text);
+                $minutes = $this->literal(rtrim(trim($minutes), 'm'));
+                if (str_contains($text, ':') && $minutes >= 60) {
+                    throw new EvalError('Invalid duration');
                 }
-                return ['number', $amount];
+                return ['duration', $this->literal($hours) + $minutes / 60];
+
+            case 'date':
+                return ['date', $this->take()];
 
             case '(':
                 $this->take();
@@ -88,6 +116,9 @@ final class Parser
                 if ($name === 'pi') {
                     return ['number', M_PI];
                 }
+                if (in_array($name, ['today', 'tomorrow', 'yesterday'], true)) {
+                    return ['relative-date', $name];
+                }
                 return $this->functionCall($name, $depth);
 
             case 'end':
@@ -96,6 +127,48 @@ final class Parser
             default:
                 throw new EvalError('Not understood');
         }
+    }
+
+    private function withUnit(array $value): array
+    {
+        $type = $this->type();
+        if (!in_array($type, ['word', 'attached'], true)) {
+            return $value;
+        }
+
+        $unit = $this->take();
+        if ($this->atConversion()) {
+            return ['quantity', $value, $unit];
+        }
+
+        $suffix = strtolower($unit);
+        if ($value[0] === 'number' && $type === 'attached') {
+            switch ($suffix) {
+                case 'h':
+                    return ['duration', $value[1]];
+                case 'm':
+                case 'min':
+                    return ['duration', $value[1] / 60];
+                case 'd':
+                case 'w':
+                case 'wd':
+                    return ['offset', $suffix === 'w' ? $value[1] * 7 : $value[1], $suffix === 'wd'];
+            }
+        }
+
+        if (Units::dimension($unit) === null) {
+            throw new EvalError('Not understood');
+        }
+        return ['quantity', $value, $unit];
+    }
+
+    private function literal(string $text): float
+    {
+        $amount = (float) str_replace(',', '', $text);
+        if (!is_finite($amount) || $amount > Limits::LITERAL_ABS_MAX) {
+            throw new EvalError('Number too large');
+        }
+        return $amount;
     }
 
     private function functionCall(string $name, int $depth): array

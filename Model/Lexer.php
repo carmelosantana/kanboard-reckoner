@@ -24,6 +24,7 @@ final class Lexer
         $tokens = [];
         $scopes = [];
         $previous = '';
+        $previousEnd = 0;
         for ($position = 0; $position < $length; $position += strlen($text)) {
             $char = $expression[$position];
             if (str_contains(" \t\r\n\v\f", $char)) {
@@ -33,12 +34,21 @@ final class Lexer
 
             $inFunction = end($scopes) === true;
             $numberPattern = $inFunction ? self::NUMBER : self::GROUPED_NUMBER;
-            if (preg_match($numberPattern, $expression, $match, 0, $position)) {
+            if (preg_match('/\G[0-9]{4}-[0-9]{2}-[0-9]{2}(?![0-9.])/', $expression, $match, 0, $position)) {
+                $type = 'date';
+                $text = $match[0];
+            } elseif (preg_match('/\G(?:[0-9]+:[0-9]{2}|[0-9]+(?:\.[0-9]+)?h[ \t]*[0-9]+m)(?![0-9a-z.])/i', $expression, $match, 0, $position)) {
+                $type = 'duration';
+                $text = $match[0];
+            } elseif (preg_match($numberPattern, $expression, $match, 0, $position)) {
                 $type = 'number';
                 $text = $match[0];
-            } elseif (preg_match('/\G[a-zA-Z]+/', $expression, $match, 0, $position)) {
+            } elseif (preg_match('/\G(?:gal-US\b|[a-z]+)/i', $expression, $match, 0, $position)) {
                 $text = $match[0];
-                $type = strtolower($text) === 'of' ? 'of' : 'word';
+                $type = $previous === 'number' && $position === $previousEnd ? 'attached' : 'word';
+                if (strtolower($text) === 'of') {
+                    $type = 'of';
+                }
             } elseif (str_contains('+-*/^%(),', $char)) {
                 $type = $text = $char;
             } else {
@@ -56,6 +66,7 @@ final class Lexer
                 throw new EvalError('Expression too long');
             }
             $previous = $type;
+            $previousEnd = $position + strlen($text);
         }
 
         $tokens[] = ['end', ''];

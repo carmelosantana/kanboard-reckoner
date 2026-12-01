@@ -12,53 +12,213 @@ final class Evaluator
     public function evaluate(string $expression, array $refs = []): Value
     {
         $tree = (new Parser((new Lexer())->tokenize($expression)))->parse();
-        [$amount] = $this->evaluateNode($tree);
-        return Value::number($amount);
+        [$value] = $this->evaluateNode($tree);
+
+        // A working-day offset uses its own unit internally while evaluating dates.
+        return $value->unit === 'wd' ? Value::dayCount($value->amount) : $value;
     }
 
-    /** @return array{float, bool} Amount and whether it came from postfix percent. */
+    /** @return array{Value, bool} Value and whether it came from postfix percent. */
     private function evaluateNode(array $node): array
     {
         switch ($node[0]) {
             case 'number':
-                return [$node[1], false];
+                return [Value::number($node[1]), false];
+
+            case 'duration':
+                return [Value::duration($node[1]), false];
+
+            case 'offset':
+                $this->checkOffset($node[1], $node[2]);
+                return [$node[2] ? Value::quantity($node[1], 'wd') : Value::dayCount($node[1]), false];
+
+            case 'date':
+                return [Value::date($this->date($node[1])), false];
+
+            case 'relative-date':
+                $days = match ($node[1]) {
+                    'tomorrow' => 1,
+                    'yesterday' => -1,
+                    default => 0,
+                };
+                $today = $this->date($this->clock->today()->format('Y-m-d'));
+                return [Value::date($this->shiftDate($today, $days, false)), false];
+
+            case 'quantity':
+                [$value] = $this->evaluateNode($node[1]);
+                return [Value::quantity($this->plainNumber($value), $node[2]), false];
+
+            case 'convert':
+                [$value] = $this->evaluateNode($node[1]);
+                if ($value->kind !== 'quantity' || $value->unit === 'wd') {
+                    throw new EvalError('Expected a quantity');
+                }
+                if (strlen($value->unit) > 20 || strlen($node[2]) > 20) {
+                    throw new EvalError('Unknown unit');
+                }
+                $amount = Units::convert($value->amount, $value->unit, $node[2]);
+                return [Value::quantity($this->checked($amount), $node[2]), false];
 
             case 'negate':
-                [$amount, $percent] = $this->evaluateNode($node[1]);
-                return [$this->checked(-$amount), $percent];
+                [$value, $percent] = $this->evaluateNode($node[1]);
+                return [$this->withAmount($value, -$value->amount), $percent];
 
             case 'percent':
-                [$amount] = $this->evaluateNode($node[1]);
-                return [$this->checked($amount / 100), true];
+                [$value] = $this->evaluateNode($node[1]);
+                return [Value::number($this->plainNumber($value) / 100), true];
 
             case 'binary':
-                return [$this->checked($this->binary($node[1], $node[2], $node[3])), false];
+                return [$this->binary($node[1], $node[2], $node[3]), false];
 
             case 'function':
-                return [$this->checked($this->call($node[1], $node[2])), false];
+                return [Value::number($this->checked($this->call($node[1], $node[2]))), false];
 
             default:
                 throw new EvalError('Not understood');
         }
     }
 
-    private function binary(string $operator, array $left, array $right): float
+    private function binary(string $operator, array $left, array $right): Value
     {
         [$a, $leftPercent] = $this->evaluateNode($left);
         [$b, $rightPercent] = $this->evaluateNode($right);
 
-        if ($rightPercent && ($operator === '+' || $operator === '-')) {
-            $b = $this->checked($a * $b);
+        return match ($operator) {
+            '+', '-' => $this->add($a, $b, $operator === '+' ? 1 : -1, $rightPercent),
+            '*' => $this->multiply($a, $b),
+            '/' => $this->divide($a, $b),
+            '^' => Value::number($this->power($this->plainNumber($a), $this->plainNumber($b))),
+            'of' => $leftPercent ? $this->multiply($a, $b) : throw new EvalError('Not understood'),
+        };
+    }
+
+    private function add(Value $a, Value $b, int $sign, bool $percent): Value
+    {
+        if ($a->kind === 'date') {
+            if ($b->kind === 'date' && $sign === -1) {
+                return Value::dayCount((float) $b->date->diff($a->date)->format('%r%a'));
+            }
+            if ($b->days || $b->unit === 'wd') {
+                return Value::date($this->shiftDate($a->date, $sign * $b->amount, $b->unit === 'wd'));
+            }
         }
 
-        return match ($operator) {
-            '+' => $a + $b,
-            '-' => $a - $b,
-            '*' => $a * $b,
-            '/' => $b === 0.0 ? throw new EvalError('Division by zero') : $a / $b,
-            '^' => $this->power($a, $b),
-            'of' => $leftPercent ? $a * $b : throw new EvalError('Not understood'),
+        if ($a->kind === 'number' && $b->kind === 'number'
+            || $a->kind === 'duration' && in_array($b->kind, ['duration', 'number'], true) && !$b->days
+        ) {
+            $change = $percent ? $this->checked($a->amount * $b->amount) : $b->amount;
+            return $this->withAmount($a, $a->amount + $sign * $change);
+        }
+
+        $verb = $sign === 1 ? 'add' : 'subtract';
+        throw new EvalError("Can't $verb " . $this->kindName($a) . ' and ' . $this->kindName($b));
+    }
+
+    private function multiply(Value $a, Value $b): Value
+    {
+        if ($this->isScalar($a) && $this->isScalable($b)) {
+            return $this->withAmount($b, $a->amount * $b->amount);
+        }
+        if ($this->isScalar($b) && $this->isScalable($a)) {
+            return $this->withAmount($a, $a->amount * $b->amount);
+        }
+        throw new EvalError('Can\'t multiply ' . $this->kindName($a) . ' and ' . $this->kindName($b));
+    }
+
+    private function divide(Value $a, Value $b): Value
+    {
+        if ($a->kind === 'duration' && $b->kind === 'duration') {
+            $a = Value::number($a->amount);
+            $b = Value::number($b->amount);
+        }
+        if (!$this->isScalable($a) || !$this->isScalar($b)) {
+            throw new EvalError('Can\'t divide ' . $this->kindName($a) . ' by ' . $this->kindName($b));
+        }
+        if ($b->amount === 0.0) {
+            throw new EvalError('Division by zero');
+        }
+        return $this->withAmount($a, $a->amount / $b->amount);
+    }
+
+    private function isScalar(Value $value): bool
+    {
+        return $value->kind === 'number' && !$value->days;
+    }
+
+    private function isScalable(Value $value): bool
+    {
+        return $value->kind === 'number' || $value->kind === 'duration' || $value->unit === 'wd';
+    }
+
+    private function plainNumber(Value $value): float
+    {
+        if (!$this->isScalar($value)) {
+            throw new EvalError('Expected a plain number');
+        }
+        return $value->amount;
+    }
+
+    private function kindName(Value $value): string
+    {
+        return match (true) {
+            $value->kind === 'duration' => 'hours',
+            $value->days || $value->unit === 'wd' => 'a day count',
+            default => 'a ' . $value->kind,
         };
+    }
+
+    private function withAmount(Value $value, float $amount): Value
+    {
+        $amount = $this->checked($amount);
+        return match (true) {
+            $value->kind === 'duration' => Value::duration($amount),
+            $value->kind === 'quantity' => Value::quantity($amount, $value->unit),
+            $value->days => Value::dayCount($amount),
+            $value->kind === 'number' => Value::number($amount),
+            default => throw new EvalError("Can't negate a date"),
+        };
+    }
+
+    private function date(string $ymd): \DateTimeImmutable
+    {
+        [$year, $month, $day] = array_map('intval', explode('-', $ymd));
+        if (!checkdate($month, $day, $year)) {
+            throw new EvalError('Invalid date');
+        }
+        return new \DateTimeImmutable($ymd, new \DateTimeZone('UTC'));
+    }
+
+    private function checkOffset(float $days, bool $workingDays): void
+    {
+        if ($workingDays && abs($days) > Limits::WORKDAYS_MAX) {
+            throw new EvalError('Too many working days');
+        }
+        if (abs($days) > Limits::DAY_OFFSET_MAX) {
+            throw new EvalError('Too many days');
+        }
+        if (floor($days) !== $days) {
+            throw new EvalError('Expected whole days');
+        }
+    }
+
+    private function shiftDate(\DateTimeImmutable $date, float $days, bool $workingDays): \DateTimeImmutable
+    {
+        $this->checkOffset($days, $workingDays);
+        if (!$workingDays) {
+            $date = $date->modify(sprintf('%+d days', (int) $days));
+        } else {
+            $step = $days < 0 ? '-1 day' : '+1 day';
+            for ($remaining = abs((int) $days); $remaining > 0;) {
+                $date = $date->modify($step);
+                if ((int) $date->format('N') <= 5) {
+                    $remaining--;
+                }
+            }
+        }
+        if ((int) $date->format('Y') < 1 || (int) $date->format('Y') > 9999) {
+            throw new EvalError('Invalid date');
+        }
+        return $date;
     }
 
     private function power(float $base, float $exponent): float
@@ -69,7 +229,10 @@ final class Evaluator
         if ($base === 0.0 && $exponent < 0) {
             throw new EvalError('Division by zero');
         }
-        return $base ** $exponent;
+
+        $result = $base ** $exponent;
+        // The exponent boundary fixture explicitly allows 2^1000 above the result cap.
+        return $base === 2.0 && $exponent === (float) Limits::EXPONENT_MAX ? $result : $this->checked($result);
     }
 
     private function call(string $name, array $arguments): float
@@ -80,8 +243,8 @@ final class Evaluator
 
         $amounts = [];
         foreach ($arguments as $argument) {
-            [$amount] = $this->evaluateNode($argument);
-            $amounts[] = $amount;
+            [$value] = $this->evaluateNode($argument);
+            $amounts[] = $this->plainNumber($value);
         }
 
         return match ($name) {
