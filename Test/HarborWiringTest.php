@@ -20,7 +20,7 @@ class HarborWiringTest extends Base
         (new Plugin($this->container))->initialize();
     }
 
-    public function testActionDescriptorsAndExecutionAgainstHarborRegistry(): void
+    public function testActionDescriptorsAndPermissionsWithOptionalHarborRegistry(): void
     {
         (new SchemaHandler($this->container))->loadSchema('Reckoner');
         $project = $this->container['projectModel']->create(['name' => 'Workspace']);
@@ -36,13 +36,11 @@ class HarborWiringTest extends Base
         $sheets = $this->container['reckonerSheetModel'];
         $sheet = $sheets->createForTask($task, 'Estimate', $member['id']);
         $foreignSheet = $sheets->createForProject($foreignProject, 'Other estimate', $member['id']);
-        $registry = new ActionRegistry($this->container);
 
         $plugin = ['plugin' => 'Reckoner'];
         $context = ['task_id' => $task, 'project_id' => $project];
         $row = ['sheet_id' => $sheet] + $context;
-        $this->assertCount(1, $dock = $registry->forSlot('dock', [], $member));
-        $this->assertEquals([
+        $expected = [[
             'id' => 'reckoner.open',
             'label' => 'Reckoner',
             'slot' => 'dock',
@@ -54,44 +52,64 @@ class HarborWiringTest extends Base
             'risk' => 'read',
             'stepUp' => false,
             'icon' => 'calculator',
-            'disabled' => false,
-        ], array_diff_key($dock[0], ['can' => true]));
-        $this->assertSame([], $registry->forSlot('dock', [], $inactive));
-        $this->assertNull($registry->execute('reckoner.open', [], []));
-
-        $this->assertCount(1, $new = $registry->forSlot('reckoner.task', $context, $member));
-        $this->assertEquals([
+        ], [
             'id' => 'reckoner.sheet.new',
             'label' => 'New sheet',
             'slot' => 'reckoner.task',
             'key' => null,
             'when' => '',
-            'route' => ['SheetController', 'create', $plugin] + $context,
+            'route' => ['SheetController', 'create', $plugin],
             'risk' => 'reversible',
             'stepUp' => false,
             'icon' => 'calculator',
-            'disabled' => false,
-        ], array_diff_key($new[0], ['can' => true]));
-        $this->assertCount(1, $delete = $registry->forSlot('reckoner.sheet.row', $row, $member));
-        $this->assertEquals([
+        ], [
             'id' => 'reckoner.sheet.delete',
             'label' => 'Delete sheet',
             'slot' => 'reckoner.sheet.row',
             'key' => null,
             'when' => '',
-            'route' => ['SheetController', 'confirm', $plugin] + $context,
+            'route' => ['SheetController', 'confirm', $plugin],
             'risk' => 'consequential',
             'stepUp' => false,
-            'disabled' => false,
-        ], array_diff_key($delete[0], ['can' => true]));
+        ]];
 
-        foreach (['reckoner.sheet.new' => $context, 'reckoner.sheet.delete' => $row] as $id => $entity) {
-            $this->assertNotNull($registry->execute($id, $entity, $member));
-            $this->assertNull($registry->execute($id, $entity, $viewer));
-            $this->assertNull($registry->execute($id, ['project_id' => $foreignProject] + $entity, $member));
+        $actions = ($this->listener('kit:actions'))();
+        $this->assertCount(count($expected), $actions);
+        $callbacks = [];
+        foreach ($expected as $index => $descriptor) {
+            $action = $actions[$index];
+            $this->assertSame($descriptor, array_diff_key($action, ['can' => true]));
+            $this->assertIsCallable($action['can'] ?? null);
+            $this->assertMatchesRegularExpression('/\A[a-z][a-z0-9]*(\.[a-z0-9-]+)+\z/', $action['id']);
+            $callbacks[$action['id']] = $action['can'];
         }
-        $this->assertNull($registry->execute('reckoner.sheet.delete', ['sheet_id' => $foreignSheet] + $row, $member));
-        $this->assertNull($registry->execute('reckoner.sheet.delete', $context, $member));
+
+        $entities = ['reckoner.open' => [], 'reckoner.sheet.new' => $context, 'reckoner.sheet.delete' => $row];
+        $allowed = static fn (string $id, array $entity, array $user): bool => $callbacks[$id]($entity, $user);
+        if (class_exists(ActionRegistry::class)) {
+            $registry = new ActionRegistry($this->container);
+            foreach ($expected as $descriptor) {
+                $entity = $entities[$descriptor['id']];
+                $this->assertCount(1, $actions = $registry->forSlot($descriptor['slot'], $entity, $member));
+                $descriptor['route'] += array_intersect_key($entity, $context);
+                $this->assertSame($descriptor + ['disabled' => false], array_diff_key($actions[0], ['can' => true]));
+            }
+            $this->assertSame([], $registry->forSlot('dock', [], $inactive));
+            $allowed = static fn (string $id, array $entity, array $user): bool => $registry->execute($id, $entity, $user) !== null;
+        }
+
+        foreach ($entities as $id => $entity) {
+            $this->assertTrue($allowed($id, $entity, $member));
+        }
+        $this->assertFalse($allowed('reckoner.open', [], $inactive));
+        $this->assertFalse($allowed('reckoner.open', [], []));
+        foreach (['reckoner.sheet.new', 'reckoner.sheet.delete'] as $id) {
+            $entity = $entities[$id];
+            $this->assertFalse($allowed($id, $entity, $viewer));
+            $this->assertFalse($allowed($id, ['project_id' => $foreignProject] + $entity, $member));
+        }
+        $this->assertFalse($allowed('reckoner.sheet.delete', ['sheet_id' => $foreignSheet] + $row, $member));
+        $this->assertFalse($allowed('reckoner.sheet.delete', $context, $member));
     }
 
     /**
