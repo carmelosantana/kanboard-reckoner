@@ -1,0 +1,18 @@
+{
+    "name": "Reckoner",
+    "description": "A calculator and calculation sheets for tasks and projects.",
+    "version": "1.0.0",
+    "author": "Carmelo Santana",
+    "license": "MIT",
+    "homepage": "https://github.com/carmelosantana/kanboard-reckoner",
+    "kanboard_version": ">=1.2.47",
+    "php_version": ">=8.4",
+    "requires": [],
+    "recommends": [
+        {
+            "plugin": "Harbor",
+            "min_version": "2.5.0",
+            "reason": "floating stage, panes, action registry and phone Apps entry"
+        }
+    ]
+}
