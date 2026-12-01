@@ -43,8 +43,10 @@ class SheetController extends BaseController
                 $taskId, $taskId === null ? $ownerProjectId : null, $this->formTitle(), [], $userId
             );
             $this->redirectToSheet($sheetId, $taskId, $ownerProjectId);
-        } catch (InvalidArgumentException | SheetLimitException $error) {
-            $this->response->text(t($error->getMessage()), 400);
+        } catch (InvalidArgumentException) {
+            $this->response->text(t('Enter a valid sheet title.'), 400);
+        } catch (SheetLimitException) {
+            $this->response->text(t('Too many sheets for this owner.'), 400);
         }
     }
 
@@ -62,8 +64,8 @@ class SheetController extends BaseController
                 throw new PageNotFoundException();
             }
             $this->redirectToOwner($sheet);
-        } catch (InvalidArgumentException $error) {
-            $this->response->text(t($error->getMessage()), 400);
+        } catch (InvalidArgumentException) {
+            $this->response->text(t('Enter a valid sheet title.'), 400);
         }
     }
 
@@ -173,9 +175,11 @@ class SheetController extends BaseController
         try {
             return $this->reckonerLineModel->replaceAll((int) $sheet['id'], $lines, $revision, $this->userSession->getId());
         } catch (StaleSheetException $error) {
-            throw new UnexpectedValueException(t($error->getMessage()), 409, $error);
-        } catch (InvalidArgumentException | SheetLimitException $error) {
-            throw new UnexpectedValueException(t($error->getMessage()), 400, $error);
+            throw new UnexpectedValueException(t('This sheet changed; reload.'), 409, $error);
+        } catch (InvalidArgumentException $error) {
+            throw new UnexpectedValueException(t('Expressions must be valid UTF-8 text without NUL bytes.'), 400, $error);
+        } catch (SheetLimitException $error) {
+            throw new UnexpectedValueException(t('Reduce the number or length of the expressions.'), 400, $error);
         }
     }
 

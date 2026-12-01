@@ -100,8 +100,10 @@ class ReckonerController extends BaseController
             $sheetId = $this->reckonerSheetModel->createWithLines(
                 $taskId, $taskId === null ? $projectId : null, $title, $lines, $userId
             );
-        } catch (InvalidArgumentException | SheetLimitException $error) {
-            throw new UnexpectedValueException(t($error->getMessage()), 400, $error);
+        } catch (InvalidArgumentException $error) {
+            throw new UnexpectedValueException(t('Check the sheet owner, title and expressions.'), 400, $error);
+        } catch (SheetLimitException $error) {
+            throw new UnexpectedValueException(t('Check the number of sheets and the length of the expressions.'), 400, $error);
         }
 
         return [

@@ -185,6 +185,7 @@ class Plugin extends Base
                 $lines = $evaluated;
             }
         }
+        unset($sheet);
 
         $csrfToken = $selected !== null && $editable ? $this->token->getReusableCSRFToken() : '';
         return compact('sheets', 'selected', 'lines', 'editable', 'csrfToken');

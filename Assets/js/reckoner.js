@@ -303,7 +303,7 @@
             input.setSelectionRange(input.value.length, input.value.length);
         }
 
-        function insert(index) {
+        function insert(index, { initial = false } = {}) {
             if (rows.length >= maxLines) {
                 return;
             }
@@ -320,7 +320,9 @@
             rows.splice(index, 0, editRow(element));
             renumber();
             focus(index);
-            changed();
+            if (!initial) {
+                changed();
+            }
         }
 
         function editRow(element) {
@@ -371,8 +373,12 @@
         for (const element of body.rows) {
             rows.push(editRow(element));
         }
-        renumber();
         form.querySelector('[data-reckoner-textarea]').hidden = true;
+        if (rows.length === 0) {
+            insert(0, { initial: true });
+        } else {
+            renumber();
+        }
         add.hidden = false;
         add.addEventListener('click', () => insert(rows.length));
         form.addEventListener('submit', event => {

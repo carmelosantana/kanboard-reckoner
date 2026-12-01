@@ -185,6 +185,26 @@ class SheetControllerTest extends Base
         $this->assertStringContainsString('| 2\\+2 | 4 |', $markdown[1]);
     }
 
+    public function testSheetMutationsReturnFixedValidationMessages(): void
+    {
+        $owner = ['task_id' => $this->task, 'project_id' => $this->project];
+        foreach (['create' => $owner, 'rename' => $this->context()] as $action => $context) {
+            $this->assertSame(['text', 'Enter a valid sheet title.', 400],
+                $this->call($action, $context, $this->form(['title' => "bad\0title"])));
+        }
+        foreach ([
+            'bad'."\0" => 'Expressions must be valid UTF-8 text without NUL bytes.',
+            str_repeat('x', 501) => 'Reduce the number or length of the expressions.',
+        ] as $expression => $message) {
+            $this->assertSame(['text', $message, 400], $this->call('save', $this->context(),
+                $this->form(['lines' => $expression, 'revision' => '1'])));
+            $this->assertSame(['json', ['error' => $message], 400], $this->call('save', $this->context(),
+                json: array_replace($this->json(), ['lines' => [$expression]])));
+        }
+        $this->assertCount(1, $this->container['reckonerSheetModel']->listForTask($this->task));
+        $this->assertOriginalSheet();
+    }
+
     public function testHarborConfirmationUsesKitDialog(): void
     {
         $plugin = $this->createMock(PluginBase::class);

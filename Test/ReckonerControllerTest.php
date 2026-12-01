@@ -127,6 +127,15 @@ class ReckonerControllerTest extends Base
         }
     }
 
+    public function testSaveTapeReturnsFixedValidationMessages(): void
+    {
+        $this->assertSame(['error' => 'Check the sheet owner, title and expressions.'],
+            $this->call('saveTape', ['title' => "bad\0title"] + $this->tape(), 400));
+        $this->assertSame(['error' => 'Check the number of sheets and the length of the expressions.'],
+            $this->call('saveTape', ['lines' => [str_repeat('x', 501)]] + $this->tape(), 400));
+        $this->assertSame([], $this->container['reckonerSheetModel']->listForTask($this->task));
+    }
+
     private function tape(): array
     {
         return ['csrf_token' => $this->token, 'task_id' => $this->task, 'title' => '<img src=x onerror=alert(1)>', 'lines' => ['1+2', '2+3']];
