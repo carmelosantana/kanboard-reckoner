@@ -82,9 +82,9 @@ class SheetAccessTest extends Base
         $this->assertTrue($this->container['projectUserRoleModel']->addUser($project, $viewer, Role::PROJECT_VIEWER));
 
         $sheets = $this->container['reckonerSheetModel'];
-        $taskSheet = $sheets->createForTask($task, 'Task sheet', $member);
-        $projectSheet = $sheets->createForProject($project, 'Project sheet', $member);
-        $foreignSheet = $sheets->createForProject($other, 'Foreign sheet', $both);
+        $taskSheet = $sheets->createForTask($task, 'Task sheet', $member, $project);
+        $projectSheet = $sheets->createForProject($project, 'Project sheet', $member, $project);
+        $foreignSheet = $sheets->createForProject($other, 'Foreign sheet', $both, $other);
 
         $this->assertSame($sheets->get($taskSheet), $this->access->readableSheet($viewer, $taskSheet, $project, $task));
         $this->assertNull($this->access->editableSheet($viewer, $taskSheet, $project, $task));
@@ -113,7 +113,7 @@ class SheetAccessTest extends Base
         $oldMember = $this->member($origin, 'old-member');
         $newMember = $this->member($destination, 'new-member');
         $sheets = $this->container['reckonerSheetModel'];
-        $sheet = $sheets->createForTask($task, 'Task sheet', $oldMember);
+        $sheet = $sheets->createForTask($task, 'Task sheet', $oldMember, $origin);
 
         $this->assertSame($origin, $this->access->taskProject($oldMember, $task, true));
         $this->assertNull($this->access->readableSheet($newMember, $sheet));

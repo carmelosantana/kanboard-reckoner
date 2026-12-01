@@ -48,10 +48,10 @@ class ProjectSheetControllerTest extends Base
         $this->login($member);
 
         $model = $this->container['reckonerSheetModel'];
-        $this->sheet = $model->createWithLines(null, $this->project, self::TITLE, ['2+3', '// Note'], $member);
-        $this->taskSheet = $model->createWithLines($this->task, null, 'Estimate sheet', ['6*7'], $member);
-        $this->otherTaskSheet = $model->createForTask($this->otherTask, 'Other source', $member);
-        $this->foreignSheet = $model->createForProject($this->otherProject, 'Foreign sheet', $member);
+        $this->sheet = $model->createWithLines(null, $this->project, self::TITLE, ['2+3', '// Note'], $member, $this->project);
+        $this->taskSheet = $model->createWithLines($this->task, null, 'Estimate sheet', ['6*7'], $member, $this->project);
+        $this->otherTaskSheet = $model->createForTask($this->otherTask, 'Other source', $member, $this->project);
+        $this->foreignSheet = $model->createForProject($this->otherProject, 'Foreign sheet', $member, $this->otherProject);
     }
 
     public function testHarbor26ReceivesSourcesItemsReaderAndPhoneNavigation(): void
@@ -123,10 +123,10 @@ class ProjectSheetControllerTest extends Base
         $this->setHarbor('2.6.0');
         $model = $this->container['reckonerSheetModel'];
         $actor = $this->container['userSession']->getId();
-        $model->remove($this->sheet);
+        $model->remove($this->sheet, $this->project);
         $lines = [...array_fill(0, 199, '// note'), '40 + 2'];
         for ($i = 1; $i <= 11; $i++) {
-            $sheet = $model->createWithLines(null, $this->project, 'Estimate '.$i, $lines, $actor);
+            $sheet = $model->createWithLines(null, $this->project, 'Estimate '.$i, $lines, $actor, $this->project);
         }
 
         $this->page(['item' => $sheet]);
@@ -142,7 +142,7 @@ class ProjectSheetControllerTest extends Base
 
     public function testEmptyHarborListKeepsSourceLinksAndSkipsPaneShell(): void
     {
-        $this->container['reckonerSheetModel']->remove($this->sheet);
+        $this->container['reckonerSheetModel']->remove($this->sheet, $this->project);
 
         foreach (['2.5.0', '2.6.0'] as $version) {
             $this->setHarbor($version);
@@ -225,7 +225,7 @@ class ProjectSheetControllerTest extends Base
         $model = $this->container['reckonerSheetModel'];
         $user = $this->container['userSession']->getId();
         for ($i = 1; $i < 50; ++$i) {
-            $model->createForProject($this->project, 'Sheet '.$i, $user);
+            $model->createForProject($this->project, 'Sheet '.$i, $user, $this->project);
         }
         $this->page(['source' => $this->otherTask]);
         [, $data] = $this->kit()->call;

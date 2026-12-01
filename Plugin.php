@@ -129,7 +129,10 @@ class Plugin extends Base
         }
 
         $editable = $access->canEdit($userId, $projectId);
-        $sheets = $this->reckonerSheetModel->listForTask($taskId);
+        $sheets = array_values(array_filter(
+            $this->reckonerSheetModel->listForTask($taskId),
+            static fn (array $sheet): bool => (int) $sheet['owner_project_id'] === $projectId
+        ));
         $selected = null;
         $selection = $this->request->getStringParam('reckoner_sheet');
         if (is_int($selection) || (is_string($selection) && ctype_digit($selection))) {

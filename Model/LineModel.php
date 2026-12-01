@@ -5,16 +5,19 @@ namespace Kanboard\Plugin\Reckoner\Model;
 use InvalidArgumentException;
 use Kanboard\Core\Base;
 use PDO;
-use Throwable;
 
 final class LineModel extends Base
 {
-    public function replaceAll(int $sheetId, array $expressions, int $expectedRevision, int $userId): int
-    {
-        $connection = $this->db->getConnection();
-        // The revision update is the first statement and acquires SQLite's write lock.
-        $connection->beginTransaction();
-        try {
+    public function replaceAll(
+        int $sheetId,
+        array $expressions,
+        int $expectedRevision,
+        int $userId,
+        int $expectedProjectId
+    ): int {
+        return $this->reckonerSheetModel->withLockedSheet($sheetId, $expectedProjectId, function (PDO $connection) use (
+            $sheetId, $expressions, $expectedRevision, $userId
+        ): int {
             $update = $connection->prepare(
                 'UPDATE reckoner_sheets SET revision = revision + 1, updated_by = ?, updated_at = ?
                  WHERE id = ? AND revision = ?'
@@ -28,12 +31,8 @@ final class LineModel extends Base
             $delete->execute([$sheetId]);
             $this->insertExpressions($sheetId, $expressions);
 
-            $connection->commit();
             return $expectedRevision + 1;
-        } catch (Throwable $exception) {
-            $this->db->cancelTransaction();
-            throw $exception;
-        }
+        });
     }
 
     /** @return list<string> */

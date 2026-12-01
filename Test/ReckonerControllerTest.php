@@ -127,6 +127,21 @@ class ReckonerControllerTest extends Base
         }
     }
 
+    public function testSaveTapeReturnsNotFoundWhenTaskMovesAfterAuthorization(): void
+    {
+        $other = (int) $this->container['projectModel']->create(['name' => 'Other']);
+        $model = $this->container['reckonerSheetModel'];
+        unset($this->container['reckonerSheetModel']);
+        $this->container['reckonerSheetModel'] = function () use ($model, $other) {
+            $this->assertTrue($this->container['db']->table('tasks')->eq('id', $this->task)
+                ->update(['project_id' => $other]));
+            return $model;
+        };
+
+        $this->assertSame(['error' => 'Page not found'], $this->call('saveTape', $this->tape(), 404));
+        $this->assertSame([], $model->listForTask($this->task));
+    }
+
     public function testSaveTapeReturnsFixedValidationMessages(): void
     {
         $this->assertSame(['error' => 'Check the sheet owner, title and expressions.'],

@@ -38,9 +38,9 @@ class ReckonerProcedureTest extends Base
         $this->container['projectUserRoleModel']->addUser($this->project, $this->member, Role::PROJECT_MEMBER);
 
         $sheets = $this->container['reckonerSheetModel'];
-        $this->projectSheet = $sheets->createForProject($this->project, 'Project sheet', $this->member);
+        $this->projectSheet = $sheets->createForProject($this->project, 'Project sheet', $this->member, $this->project);
         $this->taskSheet = $sheets->createWithLines(
-            $this->task, null, self::TITLE, ['today + 10wd', '#1 + 1d'], $this->member
+            $this->task, null, self::TITLE, ['today + 10wd', '#1 + 1d'], $this->member, $this->project
         );
         $this->loginAs($this->member);
     }
@@ -84,7 +84,7 @@ class ReckonerProcedureTest extends Base
     {
         $other = $this->project('Other');
         $this->container['projectUserRoleModel']->addUser($other, $this->member, Role::PROJECT_MEMBER);
-        $this->container['reckonerSheetModel']->createForTask($this->task($other), 'Other task sheet', $this->member);
+        $this->container['reckonerSheetModel']->createForTask($this->task($other), 'Other task sheet', $this->member, $other);
 
         foreach ([true, 1, 'true'] as $flag) {
             $rows = $this->result('getProjectSheets', [$this->project, $flag]);
@@ -106,7 +106,7 @@ class ReckonerProcedureTest extends Base
         for ($group = 0; $group < 10; ++$group) {
             $task = $this->task($this->project);
             for ($position = 0; $position < 50; ++$position) {
-                $sheets->createForTask($task, 'Sheet', $this->member);
+                $sheets->createForTask($task, 'Sheet', $this->member, $this->project);
             }
         }
 
@@ -120,7 +120,7 @@ class ReckonerProcedureTest extends Base
     {
         $other = $this->project('Other');
         $foreignTask = $this->task($other);
-        $foreignSheet = $this->container['reckonerSheetModel']->createForTask($foreignTask, 'Other sheet', 1);
+        $foreignSheet = $this->container['reckonerSheetModel']->createForTask($foreignTask, 'Other sheet', 1, $other);
         $foreignIds = ['getTaskSheets' => $foreignTask, 'getProjectSheets' => $other, 'getSheet' => $foreignSheet];
 
         foreach ($foreignIds as $method => $foreignId) {

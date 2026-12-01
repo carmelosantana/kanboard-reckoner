@@ -2,9 +2,9 @@
 
 namespace Kanboard\Plugin\Reckoner\Test;
 
-use InvalidArgumentException;
 use Kanboard\Core\Plugin\SchemaHandler;
 use Kanboard\Plugin\Reckoner\Model\LineModel;
+use Kanboard\Plugin\Reckoner\Model\OwnerMovedException;
 use Kanboard\Plugin\Reckoner\Model\SheetLimitException;
 use Kanboard\Plugin\Reckoner\Model\SheetModel;
 use Kanboard\Plugin\Reckoner\Model\StaleSheetException;
@@ -36,12 +36,12 @@ class SheetModelTest extends Base
         $task = $this->task($project);
         $laterTask = $this->task($project);
 
-        $laterTaskSheet = $this->sheets->createForTask($laterTask, 'Later task', 7);
-        $taskSheet = $this->sheets->createForTask($task, 'Task', 7);
-        $earlierTaskSheet = $this->sheets->createForTask($task, 'First for task', 7);
-        $projectSheet = $this->sheets->createWithLines(null, $project, 'Project', ['4', '6'], 7);
-        $otherProjectSheet = $this->sheets->createForProject($project, 'Another project sheet', 7);
-        $this->sheets->createForProject($otherProject, 'Unrelated', 7);
+        $laterTaskSheet = $this->sheets->createForTask($laterTask, 'Later task', 7, $project);
+        $taskSheet = $this->sheets->createForTask($task, 'Task', 7, $project);
+        $earlierTaskSheet = $this->sheets->createForTask($task, 'First for task', 7, $project);
+        $projectSheet = $this->sheets->createWithLines(null, $project, 'Project', ['4', '6'], 7, $project);
+        $otherProjectSheet = $this->sheets->createForProject($project, 'Another project sheet', 7, $project);
+        $this->sheets->createForProject($otherProject, 'Unrelated', 7, $otherProject);
 
         $this->container['db']->table('reckoner_sheets')->eq('id', $taskSheet)->update(['position' => 10]);
 
@@ -81,12 +81,12 @@ class SheetModelTest extends Base
         $project = $this->project('Project');
         $task = $this->task($project);
         for ($i = 0; $i < 50; $i++) {
-            $this->sheets->createForTask($task, 'Task sheet', 7);
-            $this->sheets->createForProject($project, 'Project sheet', 7);
+            $this->sheets->createForTask($task, 'Task sheet', 7, $project);
+            $this->sheets->createForProject($project, 'Project sheet', 7, $project);
         }
         foreach ([$task, null] as $taskOwner) {
             try {
-                $this->sheets->createWithLines($taskOwner, $taskOwner === null ? $project : null, 'Overflow', ['1'], 7);
+                $this->sheets->createWithLines($taskOwner, $taskOwner === null ? $project : null, 'Overflow', ['1'], 7, $project);
                 $this->fail('The 51st sheet for an owner should be rejected.');
             } catch (SheetLimitException) {
                 $ownerColumn = $taskOwner === null ? 'project_id' : 'task_id';
@@ -105,11 +105,11 @@ class SheetModelTest extends Base
         $tasks = [$firstTask];
         for ($i = 0; $i < 200; ++$i) {
             $tasks[] = $this->task($project);
-            $this->sheets->createForTask($tasks[$i + 1], 'Sheet', 7);
+            $this->sheets->createForTask($tasks[$i + 1], 'Sheet', 7, $project);
         }
-        $this->sheets->createForTask($firstTask, 'First sheet', 7);
-        $this->sheets->createForTask($firstTask, 'Second sheet', 7);
-        $this->sheets->createForProject($project, 'Project sheet', 7);
+        $this->sheets->createForTask($firstTask, 'First sheet', 7, $project);
+        $this->sheets->createForTask($firstTask, 'Second sheet', 7, $project);
+        $this->sheets->createForProject($project, 'Project sheet', 7, $project);
 
         $sources = $this->sheets->taskSources($project);
         $firstSource = ['task_id' => $firstTask, 'title' => $title, 'sheet_count' => 2];
@@ -127,8 +127,8 @@ class SheetModelTest extends Base
         $projectSheets = [];
         $taskSheets = [];
         for ($i = 0; $i < 30; $i++) {
-            $projectSheets[] = $this->sheets->createForProject($project, 'Project sheet', 7);
-            $taskSheets[] = $this->sheets->createForTask($task, 'Task sheet', 7);
+            $projectSheets[] = $this->sheets->createForProject($project, 'Project sheet', 7, $project);
+            $taskSheets[] = $this->sheets->createForTask($task, 'Task sheet', 7, $project);
         }
 
         $rows = $this->sheets->listForProject($project, true, ...$pagination);
@@ -156,10 +156,9 @@ class SheetModelTest extends Base
     {
         foreach (['createForTask', 'createForProject'] as $create) {
             try {
-                $this->sheets->$create(999999, 'Unknown owner', 7);
+                $this->sheets->$create(999999, 'Unknown owner', 7, 999999);
                 $this->fail("$create should reject an unknown owner.");
-            } catch (InvalidArgumentException $exception) {
-                $this->assertSame('Sheet owner does not exist.', $exception->getMessage());
+            } catch (OwnerMovedException) {
                 $this->assertSame(0, $this->container['db']->table('reckoner_sheets')->count());
             }
         }
@@ -167,9 +166,10 @@ class SheetModelTest extends Base
 
     public function testTitleRulesAndRename(): void
     {
-        $id = $this->sheets->createForProject($this->project('Project'), " \t\n ", 7);
+        $project = $this->project('Project');
+        $id = $this->sheets->createForProject($project, " \t\n ", 7, $project);
         $this->assertSame('Untitled sheet', $this->sheets->get($id)['title']);
-        $this->assertTrue($this->sheets->rename($id, '  '.str_repeat('é', 192).'  ', 8));
+        $this->assertTrue($this->sheets->rename($id, '  '.str_repeat('é', 192).'  ', 8, $project));
         $sheet = $this->sheets->get($id);
         $this->assertSame(str_repeat('é', 191), $sheet['title']);
         $this->assertSame(7, $sheet['created_by']);
@@ -178,54 +178,59 @@ class SheetModelTest extends Base
 
     public function testReplaceAllRoundTripAndClear(): void
     {
-        $id = $this->sheets->createForProject($this->project('Project'), 'Sheet', 7);
+        $project = $this->project('Project');
+        $id = $this->sheets->createForProject($project, 'Sheet', 7, $project);
         $expressions = [9 => '4 + 15m', 2 => '  note  ', 10 => '', 11 => str_repeat('é', 500)];
-        $this->assertSame(2, $this->lines->replaceAll($id, $expressions, 1, 8));
+        $this->assertSame(2, $this->lines->replaceAll($id, $expressions, 1, 8, $project));
         $this->assertSame(array_values($expressions), $this->lines->expressions($id));
         $this->assertSame(2, $this->sheets->get($id)['revision']);
         $this->assertSame(8, $this->sheets->get($id)['updated_by']);
-        $this->assertSame(3, $this->lines->replaceAll($id, [], 2, 9));
+        $this->assertSame(3, $this->lines->replaceAll($id, [], 2, 9, $project));
         $this->assertSame([], $this->lines->expressions($id));
     }
 
     public function testTaskTitleIsTrimmedAfterTruncation(): void
     {
-        $task = $this->task($this->project('Project'));
+        $project = $this->project('Project');
+        $task = $this->task($project);
         $prefix = str_repeat('é', 190);
-        $id = $this->sheets->createForTask($task, $prefix.' '.str_repeat('x', 9), 7);
+        $id = $this->sheets->createForTask($task, $prefix.' '.str_repeat('x', 9), 7, $project);
 
         $this->assertSame($prefix, $this->sheets->get($id)['title']);
     }
 
     public function testControlCharactersInTitleBecomeSpaces(): void
     {
-        $task = $this->task($this->project('Project'));
-        $id = $this->sheets->createForTask($task, "Cost\tper\u{0085}unit", 7);
+        $project = $this->project('Project');
+        $task = $this->task($project);
+        $id = $this->sheets->createForTask($task, "Cost\tper\u{0085}unit", 7, $project);
 
         $this->assertSame('Cost per unit', $this->sheets->get($id)['title']);
     }
 
     public function testRenameKeepsOpenLineEditsValid(): void
     {
-        $id = $this->sheets->createWithLines(null, $this->project('Project'), 'Sheet', ['1'], 7);
+        $project = $this->project('Project');
+        $id = $this->sheets->createWithLines(null, $project, 'Sheet', ['1'], 7, $project);
         $revision = $this->sheets->get($id)['revision'];
         $lines = $this->lines->expressions($id);
         $lines[] = '2';
 
-        $this->assertTrue($this->sheets->rename($id, 'New title', 8));
-        $this->assertSame($revision + 1, $this->lines->replaceAll($id, $lines, $revision, 9));
+        $this->assertTrue($this->sheets->rename($id, 'New title', 8, $project));
+        $this->assertSame($revision + 1, $this->lines->replaceAll($id, $lines, $revision, 9, $project));
         $this->assertSame($lines, $this->lines->expressions($id));
         $this->assertSame('New title', $this->sheets->get($id)['title']);
     }
 
     public function testOversizedAndStaleReplacementsKeepOriginalState(): void
     {
-        $id = $this->sheets->createWithLines(null, $this->project('Project'), 'Sheet', ['1'], 7);
-        $this->assertSame(2, $this->lines->replaceAll($id, ['2'], 1, 8));
+        $project = $this->project('Project');
+        $id = $this->sheets->createWithLines(null, $project, 'Sheet', ['1'], 7, $project);
+        $this->assertSame(2, $this->lines->replaceAll($id, ['2'], 1, 8, $project));
         $before = $this->sheets->get($id);
         foreach ([array_fill(0, 201, '3'), [str_repeat('é', 501)]] as $expressions) {
             try {
-                $this->lines->replaceAll($id, $expressions, 2, 9);
+                $this->lines->replaceAll($id, $expressions, 2, 9, $project);
                 $this->fail('Oversized replacements should be rejected.');
             } catch (SheetLimitException) {
                 $this->assertSame(['2'], $this->lines->expressions($id));
@@ -234,7 +239,7 @@ class SheetModelTest extends Base
         }
 
         try {
-            $this->lines->replaceAll($id, ['3'], 1, 9);
+            $this->lines->replaceAll($id, ['3'], 1, 9, $project);
             $this->fail('A stale revision should be rejected.');
         } catch (StaleSheetException) {
             $this->assertSame(['2'], $this->lines->expressions($id));
@@ -246,7 +251,7 @@ class SheetModelTest extends Base
     {
         $project = $this->project('Project');
         try {
-            $this->sheets->createWithLines(null, $project, 'Sheet', ['1', str_repeat('x', 501)], 7);
+            $this->sheets->createWithLines(null, $project, 'Sheet', ['1', str_repeat('x', 501)], 7, $project);
             $this->fail('A sheet with an oversized line should be rejected.');
         } catch (SheetLimitException) {
             $this->assertSame([], $this->sheets->listForProject($project, true));
@@ -258,12 +263,12 @@ class SheetModelTest extends Base
     {
         $project = $this->project('Project');
         $task = $this->task($project);
-        $taskSheet = $this->sheets->createWithLines($task, null, 'Task', ['1'], 7);
-        $projectSheet = $this->sheets->createWithLines(null, $project, 'Project', ['2'], 7);
-        $otherTaskSheet = $this->sheets->createWithLines($this->task($project), null, 'Other task', ['3'], 7);
-        $removedSheet = $this->sheets->createWithLines(null, $project, 'Removed directly', ['4'], 7);
+        $taskSheet = $this->sheets->createWithLines($task, null, 'Task', ['1'], 7, $project);
+        $projectSheet = $this->sheets->createWithLines(null, $project, 'Project', ['2'], 7, $project);
+        $otherTaskSheet = $this->sheets->createWithLines($this->task($project), null, 'Other task', ['3'], 7, $project);
+        $removedSheet = $this->sheets->createWithLines(null, $project, 'Removed directly', ['4'], 7, $project);
 
-        $this->assertTrue($this->sheets->remove($removedSheet));
+        $this->assertTrue($this->sheets->remove($removedSheet, $project));
         $this->assertNull($this->sheets->get($removedSheet));
         $this->assertSame([], $this->lines->expressions($removedSheet));
 
@@ -283,7 +288,7 @@ class SheetModelTest extends Base
         $origin = $this->project('Origin');
         $destination = $this->project('Destination');
         $task = $this->task($origin);
-        $sheet = $this->sheets->createWithLines($task, null, 'Task sheet', ['1'], 7);
+        $sheet = $this->sheets->createWithLines($task, null, 'Task sheet', ['1'], 7, $origin);
         $this->assertSame($origin, $this->sheets->get($sheet)['owner_project_id']);
 
         $this->assertTrue($this->container['taskProjectMoveModel']->moveToProject($task, $destination));
@@ -298,6 +303,42 @@ class SheetModelTest extends Base
         $this->assertTrue($this->container['projectModel']->remove($origin));
         $this->assertSame($destination, $this->sheets->get($sheet)['owner_project_id']);
         $this->assertSame(['1'], $this->lines->expressions($sheet));
+    }
+
+    /** @dataProvider movedOwnerMutations */
+    public function testSheetMutationsRejectAnOwnerThatMovedAfterAuthorization(string $mutation): void
+    {
+        $origin = $this->project('Origin');
+        $destination = $this->project('Destination');
+        $task = $this->task($origin);
+        $sheetId = $this->sheets->createWithLines($task, null, 'Original', ['1'], 7, $origin);
+        $expectedProjectId = (int) $this->sheets->get($sheetId)['owner_project_id'];
+
+        $this->assertTrue($this->container['db']->table('tasks')->eq('id', $task)
+            ->update(['project_id' => $destination]));
+        $original = $this->sheets->get($sheetId);
+        $this->assertSame($destination, $original['owner_project_id']);
+
+        try {
+            match ($mutation) {
+                'createWithLines' => $this->sheets->createWithLines($task, null, 'New', ['2'], 8, $expectedProjectId),
+                'rename' => $this->sheets->rename($sheetId, 'Renamed', 8, $expectedProjectId),
+                'remove' => $this->sheets->remove($sheetId, $expectedProjectId),
+                'replaceAll' => $this->lines->replaceAll($sheetId, ['2'], 1, 8, $expectedProjectId),
+            };
+            $this->fail("$mutation accepted the former owner project.");
+        } catch (OwnerMovedException) {
+            $this->assertSame($original, $this->sheets->get($sheetId));
+            $this->assertSame(['1'], $this->lines->expressions($sheetId));
+            $this->assertSame([$sheetId], array_column($this->sheets->listForTask($task), 'id'));
+        }
+    }
+
+    public static function movedOwnerMutations(): iterable
+    {
+        foreach (['createWithLines', 'rename', 'remove', 'replaceAll'] as $mutation) {
+            yield $mutation => [$mutation];
+        }
     }
 
     private function project(string $name): int

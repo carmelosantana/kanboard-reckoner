@@ -8,6 +8,7 @@ use Kanboard\Core\Controller\AccessForbiddenException;
 use Kanboard\Plugin\Reckoner\Model\EvalError;
 use Kanboard\Plugin\Reckoner\Model\Formatter;
 use Kanboard\Plugin\Reckoner\Model\Limits;
+use Kanboard\Plugin\Reckoner\Model\OwnerMovedException;
 use Kanboard\Plugin\Reckoner\Model\SheetLimitException;
 use UnexpectedValueException;
 
@@ -94,12 +95,14 @@ class ReckonerController extends BaseController
         }
 
         $userId = $this->userSession->getId();
-        $this->checkTapeOwner($userId, $taskId, $projectId);
+        $ownerProjectId = $this->checkTapeOwner($userId, $taskId, $projectId);
 
         try {
             $sheetId = $this->reckonerSheetModel->createWithLines(
-                $taskId, $taskId === null ? $projectId : null, $title, $lines, $userId
+                $taskId, $taskId === null ? $ownerProjectId : null, $title, $lines, $userId, $ownerProjectId
             );
+        } catch (OwnerMovedException $error) {
+            throw new UnexpectedValueException(t('Page not found'), 404, $error);
         } catch (InvalidArgumentException $error) {
             throw new UnexpectedValueException(t('Check the sheet owner, title and expressions.'), 400, $error);
         } catch (SheetLimitException $error) {
@@ -115,7 +118,7 @@ class ReckonerController extends BaseController
         ];
     }
 
-    private function checkTapeOwner(int $userId, ?int $taskId, ?int $projectId): void
+    private function checkTapeOwner(int $userId, ?int $taskId, ?int $projectId): int
     {
         $access = $this->reckonerSheetAccess;
         $editableProject = $taskId !== null
@@ -123,7 +126,7 @@ class ReckonerController extends BaseController
             : ($access->canEdit($userId, $projectId) ? $projectId : null);
 
         if ($editableProject !== null && ($projectId === null || $editableProject === $projectId)) {
-            return;
+            return $editableProject;
         }
 
         if ($editableProject === null) {

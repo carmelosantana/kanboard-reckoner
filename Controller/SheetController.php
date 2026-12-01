@@ -8,6 +8,7 @@ use Kanboard\Core\Controller\AccessForbiddenException;
 use Kanboard\Core\Controller\PageNotFoundException;
 use Kanboard\Plugin\Reckoner\Model\Limits;
 use Kanboard\Plugin\Reckoner\Model\MarkdownTable;
+use Kanboard\Plugin\Reckoner\Model\OwnerMovedException;
 use Kanboard\Plugin\Reckoner\Model\SheetLimitException;
 use Kanboard\Plugin\Reckoner\Model\StaleSheetException;
 use UnexpectedValueException;
@@ -40,9 +41,11 @@ class SheetController extends BaseController
 
         try {
             $sheetId = $this->reckonerSheetModel->createWithLines(
-                $taskId, $taskId === null ? $ownerProjectId : null, $this->formTitle(), [], $userId
+                $taskId, $taskId === null ? $ownerProjectId : null, $this->formTitle(), [], $userId, $ownerProjectId
             );
             $this->redirectToSheet($sheetId, $taskId, $ownerProjectId);
+        } catch (OwnerMovedException) {
+            throw new PageNotFoundException();
         } catch (InvalidArgumentException) {
             $this->response->text(t('Enter a valid sheet title.'), 400);
         } catch (SheetLimitException) {
@@ -60,10 +63,14 @@ class SheetController extends BaseController
         }
 
         try {
-            if (!$this->reckonerSheetModel->rename((int) $sheet['id'], $this->formTitle(), $this->userSession->getId())) {
+            if (!$this->reckonerSheetModel->rename(
+                (int) $sheet['id'], $this->formTitle(), $this->userSession->getId(), (int) $sheet['owner_project_id']
+            )) {
                 throw new PageNotFoundException();
             }
             $this->redirectToOwner($sheet);
+        } catch (OwnerMovedException) {
+            throw new PageNotFoundException();
         } catch (InvalidArgumentException) {
             $this->response->text(t('Enter a valid sheet title.'), 400);
         }
@@ -113,7 +120,12 @@ class SheetController extends BaseController
     {
         $this->checkFormMethod();
         $sheet = $this->sheet(edit: true);
-        if (!$this->reckonerSheetModel->remove((int) $sheet['id'])) {
+        try {
+            $removed = $this->reckonerSheetModel->remove((int) $sheet['id'], (int) $sheet['owner_project_id']);
+        } catch (OwnerMovedException) {
+            throw new PageNotFoundException();
+        }
+        if (!$removed) {
             throw new PageNotFoundException();
         }
         $this->redirectToOwner($sheet, removed: true);
@@ -173,7 +185,11 @@ class SheetController extends BaseController
     private function replaceLines(array $sheet, array $lines, int $revision): int
     {
         try {
-            return $this->reckonerLineModel->replaceAll((int) $sheet['id'], $lines, $revision, $this->userSession->getId());
+            return $this->reckonerLineModel->replaceAll(
+                (int) $sheet['id'], $lines, $revision, $this->userSession->getId(), (int) $sheet['owner_project_id']
+            );
+        } catch (OwnerMovedException) {
+            throw new PageNotFoundException();
         } catch (StaleSheetException $error) {
             throw new UnexpectedValueException(t('This sheet changed; reload.'), 409, $error);
         } catch (InvalidArgumentException $error) {

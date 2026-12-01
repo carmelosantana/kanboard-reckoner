@@ -11,6 +11,7 @@ use Kanboard\Core\Plugin\Loader;
 use Kanboard\Core\Plugin\SchemaHandler;
 use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\Reckoner\Controller\SheetController;
+use Kanboard\Plugin\Reckoner\Model\LineModel;
 use Kanboard\Plugin\Reckoner\Plugin;
 use KanboardTests\units\Base;
 
@@ -46,8 +47,8 @@ class SheetControllerTest extends Base
         $this->login($this->member);
 
         $model = $this->container['reckonerSheetModel'];
-        $this->sheet = $model->createWithLines($this->task, null, self::TITLE, [self::TITLE, '2+3', '// Note'], $this->member);
-        $this->foreignSheet = $model->createForTask($foreignTask, 'Foreign sheet', $this->member);
+        $this->sheet = $model->createWithLines($this->task, null, self::TITLE, [self::TITLE, '2+3', '// Note'], $this->member, $this->project);
+        $this->foreignSheet = $model->createForTask($foreignTask, 'Foreign sheet', $this->member, $this->otherProject);
     }
 
     public function testTaskHookUsesCoreTableAndRendersEscapedInlineEditor(): void
@@ -61,13 +62,28 @@ class SheetControllerTest extends Base
         $this->assertSafeHtml($html, 3);
     }
 
+    public function testTaskHookOmitsSheetsThatMovedAfterAuthorization(): void
+    {
+        $model = $this->container['reckonerSheetModel'];
+        unset($this->container['reckonerSheetModel']);
+        $this->container['reckonerSheetModel'] = function () use ($model) {
+            $this->moveTask();
+            return $model;
+        };
+
+        $html = $this->taskSection($this->sheet);
+        $this->assertSame($this->otherProject, $model->get($this->sheet)['owner_project_id']);
+        $this->assertStringNotContainsString('reckoner_sheet='.$this->sheet, $html);
+        $this->assertStringNotContainsString('&lt;img src=x', $html);
+    }
+
     public function testTaskHookShowsPlaceholderAfterSummaryBudgetAndStillEvaluatesSelectedSheet(): void
     {
         $model = $this->container['reckonerSheetModel'];
         $task = $this->newTask($this->project);
         $lines = [...array_fill(0, 199, '// note'), '40 + 2'];
         for ($i = 1; $i <= 11; $i++) {
-            $sheet = $model->createWithLines($task, null, 'Estimate '.$i, $lines, $this->member);
+            $sheet = $model->createWithLines($task, null, 'Estimate '.$i, $lines, $this->member, $this->project);
         }
 
         $html = $this->taskSection($sheet, $task);
@@ -202,6 +218,19 @@ class SheetControllerTest extends Base
         $this->assertStringContainsString('| 2\\+2 | 4 |', $markdown[1]);
     }
 
+    public function testJsonSaveReturnsNotFoundWhenTaskMovesAfterAuthorization(): void
+    {
+        unset($this->container['reckonerLineModel']);
+        $this->container['reckonerLineModel'] = function () {
+            $this->moveTask();
+            return new LineModel($this->container);
+        };
+
+        $response = $this->call('save', $this->context(), json: $this->json());
+        $this->assertSame(['json', ['error' => 'Page not found'], 404], $response);
+        $this->assertOriginalSheet();
+    }
+
     public function testSheetMutationsReturnFixedValidationMessages(): void
     {
         $owner = ['task_id' => $this->task, 'project_id' => $this->project];
@@ -234,6 +263,12 @@ class SheetControllerTest extends Base
         $this->assertStringContainsString('method="post"', $html);
         $this->assertSafeHtml($html, 1);
         $this->assertOriginalSheet();
+    }
+
+    private function moveTask(): void
+    {
+        $this->assertTrue($this->container['db']->table('tasks')->eq('id', $this->task)
+            ->update(['project_id' => $this->otherProject]));
     }
 
     private function assertSafeHtml(string $html, int $occurrences): void

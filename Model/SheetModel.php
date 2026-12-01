@@ -14,45 +14,36 @@ final class SheetModel extends Base
         FROM reckoner_sheets AS s
         LEFT JOIN tasks AS t ON t.id = s.task_id';
 
-    public function createForTask(int $taskId, string $title, int $userId): int
+    public function createForTask(int $taskId, string $title, int $userId, int $expectedProjectId): int
     {
-        return $this->createWithLines($taskId, null, $title, [], $userId);
+        return $this->createWithLines($taskId, null, $title, [], $userId, $expectedProjectId);
     }
 
-    public function createForProject(int $projectId, string $title, int $userId): int
+    public function createForProject(int $projectId, string $title, int $userId, int $expectedProjectId): int
     {
-        return $this->createWithLines(null, $projectId, $title, [], $userId);
+        return $this->createWithLines(null, $projectId, $title, [], $userId, $expectedProjectId);
     }
 
-    public function createWithLines(?int $taskId, ?int $projectId, string $title, array $expressions, int $userId): int
-    {
+    public function createWithLines(
+        ?int $taskId,
+        ?int $projectId,
+        string $title,
+        array $expressions,
+        int $userId,
+        int $expectedProjectId
+    ): int {
         if (($taskId === null) === ($projectId === null)) {
             throw new InvalidArgumentException('A sheet requires exactly one owner.');
         }
-        $title = $this->normalizeTitle($title);
+        return $this->writeTransaction(function (PDO $connection, string $forUpdate) use (
+            $taskId, $projectId, $title, $expressions, $userId, $expectedProjectId
+        ): int {
+            $this->lockOwner($connection, $forUpdate, $taskId, $projectId, $expectedProjectId);
+            $title = $this->normalizeTitle($title);
 
-        $connection = $this->db->getConnection();
-        $owner = $taskId === null ? 'projects' : 'tasks';
-        $ownerColumn = $taskId === null ? 'project_id' : 'task_id';
-        $ownerId = $taskId ?? $projectId;
-
-        $sqlite = $connection->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
-        if ($sqlite) {
-            // Take SQLite's write lock before counting to serialize count-and-create.
-            $connection->exec('BEGIN IMMEDIATE');
-        } else {
-            $connection->beginTransaction();
-        }
-
-        try {
-            $lock = $connection->prepare("SELECT id FROM $owner WHERE id = ?" . ($sqlite ? '' : ' FOR UPDATE'));
-            $lock->execute([$ownerId]);
-            if ($lock->fetchColumn() === false) {
-                throw new InvalidArgumentException('Sheet owner does not exist.');
-            }
-
+            $ownerColumn = $taskId === null ? 'project_id' : 'task_id';
             $count = $connection->prepare("SELECT COUNT(*) FROM reckoner_sheets WHERE $ownerColumn = ?");
-            $count->execute([$ownerId]);
+            $count->execute([$taskId ?? $projectId]);
             if ((int) $count->fetchColumn() >= Limits::SHEETS_PER_OWNER_MAX) {
                 throw new SheetLimitException('Too many sheets for this owner.');
             }
@@ -66,12 +57,8 @@ final class SheetModel extends Base
             $sheetId = (int) $this->db->getLastId();
             $this->reckonerLineModel->insertExpressions($sheetId, $expressions);
 
-            $connection->commit();
             return $sheetId;
-        } catch (Throwable $exception) {
-            $this->db->cancelTransaction();
-            throw $exception;
-        }
+        });
     }
 
     public function get(int $sheetId): ?array
@@ -133,21 +120,78 @@ final class SheetModel extends Base
         ], $sources->fetchAll(PDO::FETCH_ASSOC));
     }
 
-    public function rename(int $sheetId, string $title, int $userId): bool
+    public function rename(int $sheetId, string $title, int $userId, int $expectedProjectId): bool
     {
-        $update = $this->db->getConnection()->prepare(
-            'UPDATE reckoner_sheets SET title = ?, updated_by = ?, updated_at = ? WHERE id = ?'
-        );
-        $update->execute([$this->normalizeTitle($title), $userId, time(), $sheetId]);
-        // MariaDB can report zero changed rows for an identical rename in the same second.
-        return $update->rowCount() === 1 || $this->db->table('reckoner_sheets')->eq('id', $sheetId)->exists();
+        return $this->withLockedSheet($sheetId, $expectedProjectId, function (PDO $connection) use ($sheetId, $title, $userId): bool {
+            $update = $connection->prepare(
+                'UPDATE reckoner_sheets SET title = ?, updated_by = ?, updated_at = ? WHERE id = ?'
+            );
+            return $update->execute([$this->normalizeTitle($title), $userId, time(), $sheetId]);
+        });
     }
 
-    public function remove(int $sheetId): bool
+    public function remove(int $sheetId, int $expectedProjectId): bool
     {
-        $delete = $this->db->getConnection()->prepare('DELETE FROM reckoner_sheets WHERE id = ?');
-        $delete->execute([$sheetId]);
-        return $delete->rowCount() === 1;
+        return $this->withLockedSheet($sheetId, $expectedProjectId, static function (PDO $connection) use ($sheetId): bool {
+            $delete = $connection->prepare('DELETE FROM reckoner_sheets WHERE id = ?');
+            $delete->execute([$sheetId]);
+            return $delete->rowCount() === 1;
+        });
+    }
+
+    /** @internal Run a sheet or line write while holding the owner and sheet locks. */
+    public function withLockedSheet(int $sheetId, int $expectedProjectId, callable $write): mixed
+    {
+        return $this->writeTransaction(function (PDO $connection, string $forUpdate) use ($sheetId, $expectedProjectId, $write): mixed {
+            // Ownership columns are immutable. Read them first so every write locks the owner before the sheet.
+            $owner = $connection->prepare('SELECT task_id, project_id FROM reckoner_sheets WHERE id = ?');
+            $owner->execute([$sheetId]);
+            $ids = $owner->fetch(PDO::FETCH_ASSOC);
+            if ($ids === false) {
+                throw new OwnerMovedException();
+            }
+            $this->lockOwner($connection, $forUpdate, $ids['task_id'], $ids['project_id'], $expectedProjectId);
+
+            // A concurrent deletion may have finished while we waited for the owner lock.
+            $sheet = $connection->prepare('SELECT id FROM reckoner_sheets WHERE id = ?' . $forUpdate);
+            $sheet->execute([$sheetId]);
+            if ($sheet->fetchColumn() === false) {
+                throw new OwnerMovedException();
+            }
+            return $write($connection);
+        });
+    }
+
+    private function lockOwner(PDO $connection, string $forUpdate, ?int $taskId, ?int $projectId, int $expectedProjectId): void
+    {
+        $query = $taskId === null ? 'SELECT id FROM projects WHERE id = ?' : 'SELECT project_id FROM tasks WHERE id = ?';
+        $lock = $connection->prepare($query . $forUpdate);
+        $lock->execute([$taskId ?? $projectId]);
+        $liveProjectId = $lock->fetchColumn();
+        if ($liveProjectId === false || (int) $liveProjectId !== $expectedProjectId) {
+            throw new OwnerMovedException();
+        }
+    }
+
+    private function writeTransaction(callable $write): mixed
+    {
+        $connection = $this->db->getConnection();
+        $sqlite = $connection->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+        if ($sqlite) {
+            // Serialize writers before reading ownership or counting sheets.
+            $connection->exec('BEGIN IMMEDIATE');
+        } else {
+            $connection->beginTransaction();
+        }
+
+        try {
+            $result = $write($connection, $sqlite ? '' : ' FOR UPDATE');
+            $connection->commit();
+            return $result;
+        } catch (Throwable $exception) {
+            $this->db->cancelTransaction();
+            throw $exception;
+        }
     }
 
     private function normalizeTitle(string $title): string
