@@ -5,7 +5,6 @@ namespace Kanboard\Plugin\Reckoner\Controller;
 use Kanboard\Controller\BaseController;
 use Kanboard\Core\Controller\AccessForbiddenException;
 use Kanboard\Core\Controller\PageNotFoundException;
-use Kanboard\Plugin\Reckoner\Model\Limits;
 
 class ProjectSheetController extends BaseController
 {
@@ -21,16 +20,17 @@ class ProjectSheetController extends BaseController
         $project = $this->projectModel->getById($projectId);
         $editable = $access->canEdit($userId, $projectId);
         $harbor = $this->helper->reckoner->harbor();
-        $serverPanes = $harbor && version_compare(
-            $this->pluginLoader->getPlugins()['Harbor']->getPluginVersion(), '2.6.0', '>='
-        );
+        $serverPanes = $this->helper->reckoner->harborPanes();
 
         $source = $this->positiveId('source') ?? 'project';
-        [$sources, $sheetsBySource] = $this->projectSheets($projectId, $source);
+        $sources = $this->projectSources($projectId);
         $source = isset($sources[$source]) ? $source : 'project';
         $sources[$source]['current'] = true;
         $listParams = ['source' => $source];
         $context = ['plugin' => 'Reckoner', 'project_id' => $projectId];
+        $sheets = $source === 'project'
+            ? $this->reckonerSheetModel->listForProject($projectId, false)
+            : $this->reckonerSheetModel->listForTask($source);
 
         $selected = null;
         $itemId = $this->positiveId('item');
@@ -43,7 +43,11 @@ class ProjectSheetController extends BaseController
 
         $items = [];
         $readHtml = null;
-        foreach ($sheetsBySource[$source] ?? [] as $sheet) {
+        foreach ($sheets as $sheet) {
+            // The task may have moved since the source list was queried.
+            if ((int) $sheet['owner_project_id'] !== $projectId) {
+                continue;
+            }
             $id = (int) $sheet['id'];
             $lines = $this->reckonerSheetEvaluator->evaluate($this->reckonerLineModel->expressions($id));
             $lastResult = '';
@@ -56,7 +60,7 @@ class ProjectSheetController extends BaseController
             $items[] = [
                 'id' => $id,
                 'title' => $sheet['title'],
-                'meta' => t('%d lines', $sheet['line_count']),
+                'meta' => $sheet['line_count'] === 1 ? t('1 line') : t('%d lines', $sheet['line_count']),
                 'snippet' => $lastResult,
                 'date' => $this->helper->dt->datetime((int) $sheet['updated_at']),
                 'url' => $this->pageUrl($projectId, $listParams + ['item' => $id]),
@@ -104,31 +108,15 @@ class ProjectSheetController extends BaseController
         ]));
     }
 
-    private function projectSheets(int $projectId, int|string $requestedSource): array
+    private function projectSources(int $projectId): array
     {
         $sources = ['project' => $this->source($projectId, 'project', t('Project sheets'))];
-        $sheetsBySource = [];
-        $batchSize = Limits::SHEETS_PER_OWNER_MAX;
-        $offset = 0;
-        do {
-            $batch = $this->reckonerSheetModel->listForProject($projectId, true, $batchSize, $offset);
-            foreach ($batch as $sheet) {
-                $id = $this->sourceId($sheet);
-                if (!isset($sources[$id])) {
-                    $task = $this->taskFinderModel->getById($id);
-                    if ((int) ($task['project_id'] ?? 0) === $projectId) {
-                        $sources[$id] = $this->source($projectId, $id, '#'.$id.' '.$task['title']);
-                    }
-                }
-                // Keep project rows for the fallback when the requested source no longer exists.
-                if ($id === 'project' || $id === $requestedSource) {
-                    $sheetsBySource[$id][] = $sheet;
-                }
-            }
-            $offset += $batchSize;
-        } while (count($batch) === $batchSize);
+        foreach ($this->reckonerSheetModel->taskSources($projectId) as $task) {
+            $id = $task['task_id'];
+            $sources[$id] = $this->source($projectId, $id, '#'.$id.' '.$task['title']);
+        }
 
-        return [$sources, $sheetsBySource];
+        return $sources;
     }
 
     private function source(int $projectId, int|string $id, string $label): array

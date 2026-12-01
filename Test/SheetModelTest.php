@@ -96,6 +96,29 @@ class SheetModelTest extends Base
         }
     }
 
+    public function testTaskSourcesAreGroupedOrderedAndBounded(): void
+    {
+        $project = $this->project('Project');
+        $title = '<img src=x onerror=alert(1)>';
+        $firstTask = $this->container['taskCreationModel']->create(['title' => $title, 'project_id' => $project]);
+        $this->task($project); // Tasks without sheets do not appear.
+        $tasks = [$firstTask];
+        for ($i = 0; $i < 200; ++$i) {
+            $tasks[] = $this->task($project);
+            $this->sheets->createForTask($tasks[$i + 1], 'Sheet', 7);
+        }
+        $this->sheets->createForTask($firstTask, 'First sheet', 7);
+        $this->sheets->createForTask($firstTask, 'Second sheet', 7);
+        $this->sheets->createForProject($project, 'Project sheet', 7);
+
+        $sources = $this->sheets->taskSources($project);
+        $firstSource = ['task_id' => $firstTask, 'title' => $title, 'sheet_count' => 2];
+        $this->assertSame(array_slice($tasks, 0, 200), array_column($sources, 'task_id'));
+        $this->assertSame($firstSource, $sources[0]);
+        $this->assertSame($sources, $this->sheets->taskSources($project, 500));
+        $this->assertSame([$firstSource], $this->sheets->taskSources($project, 0));
+    }
+
     /** @dataProvider projectPageBounds */
     public function testClampsProjectPagination(array $pagination, int $start, int $length): void
     {
@@ -268,6 +291,9 @@ class SheetModelTest extends Base
         $this->assertNull($this->sheets->get($sheet)['project_id']);
         $this->assertSame([], $this->sheets->listForProject($origin, true));
         $this->assertSame([$sheet], array_column($this->sheets->listForProject($destination, true), 'id'));
+        $this->assertSame([], $this->sheets->taskSources($origin));
+        $this->assertSame([['task_id' => $task, 'title' => 'Task', 'sheet_count' => 1]],
+            $this->sheets->taskSources($destination));
 
         $this->assertTrue($this->container['projectModel']->remove($origin));
         $this->assertSame($destination, $this->sheets->get($sheet)['owner_project_id']);

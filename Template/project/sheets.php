@@ -6,7 +6,7 @@ $items = $data['items'];
     <h2><?= t('Sheets') ?></h2>
 </div>
 
-<?php if (!$serverPanes): ?>
+<?php if (!$serverPanes || $items === []): ?>
     <nav aria-label="<?= $this->text->e(t('Sheet sources')) ?>">
         <ul>
             <?php foreach ($data['sources'][0]['items'] as $source): ?>
@@ -27,15 +27,13 @@ $items = $data['items'];
     <?php else: ?>
         <p><?= t('No sheets yet') ?></p>
     <?php endif ?>
-<?php endif ?>
-
-<?php if ($serverPanes): ?>
+<?php elseif ($serverPanes): ?>
     <div data-slot="pane-page">
         <?= $this->kit->paneShell('reckoner.sheets', $data, $options) ?>
     </div>
 <?php elseif ($harbor): ?>
     <?= $this->kit->paneShell('reckoner.sheets', $data) ?>
-<?php elseif ($items !== []): ?>
+<?php else: ?>
     <table class="table-striped table-scrolling">
         <thead>
             <tr>

@@ -25,6 +25,17 @@ class ReckonerHelperTest extends Base
         }
     }
 
+    public function testHarborPanesRequiresHarbor26(): void
+    {
+        (new Plugin($this->container))->initialize();
+        $helper = $this->container['helper']->reckoner;
+
+        foreach (['' => false, '2.5.0' => false, '2.6.0' => true] as $version => $supported) {
+            $this->setHarbor($version);
+            $this->assertSame($supported, $helper->harborPanes());
+        }
+    }
+
     public function testPageRendersWithHarborAndWithCorePanels(): void
     {
         (new Plugin($this->container))->initialize();

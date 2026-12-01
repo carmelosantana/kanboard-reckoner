@@ -14,6 +14,7 @@ final class Limits
     public const WORKDAYS_MAX = 3650;
     public const SHEET_LINES_MAX = 200;
     public const SHEETS_PER_OWNER_MAX = 50;
+    public const TASK_SOURCES_MAX = 200;
     public const TITLE_MAX_CHARS = 191;
     public const BODY_MAX_BYTES = 131072;
 }

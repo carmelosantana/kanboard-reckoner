@@ -34,6 +34,7 @@ class ProjectSheetControllerTest extends Base
         parent::setUp();
         (new Plugin($this->container))->initialize();
         $this->setHarbor(null);
+        $this->container['helper']->register('kit', ProjectSheetRecordingKit::class);
         (new SchemaHandler($this->container))->loadSchema('Reckoner');
 
         $this->project = $this->container['projectModel']->create(['name' => 'First']);
@@ -108,11 +109,28 @@ class ProjectSheetControllerTest extends Base
         $this->assertStringNotContainsString('data-slot="pane-page"', $html);
         $this->assertSame([$this->taskSheet], array_column($data['items'], 'id'));
         $this->assertSame('42', $data['items'][0]['snippet']);
+        $this->assertSame('1 line', $data['items'][0]['meta']);
         foreach ($data['sources'][0]['items'] as $source) {
             $this->assertStringContainsString('href="'.htmlspecialchars($source['url']).'"', $html);
         }
         $this->assertStringContainsString('&lt;img src=x onerror=alert(1)&gt;', $html);
         $this->assertStringNotContainsString(self::TITLE, $html);
+    }
+
+    public function testEmptyHarborListKeepsSourceLinksAndSkipsPaneShell(): void
+    {
+        $this->container['reckonerSheetModel']->remove($this->sheet);
+
+        foreach (['2.5.0', '2.6.0'] as $version) {
+            $this->setHarbor($version);
+            $this->kit()->call = [];
+            $html = $this->page();
+
+            $this->assertStringContainsString('<p data-test-empty>No sheets yet</p>', $html);
+            $this->assertStringContainsString('source='.$this->task.'"', $html);
+            $this->assertStringNotContainsString('data-slot="pane-page"', $html);
+            $this->assertSame([], $this->kit()->call);
+        }
     }
 
     public function testSelectionFromAnotherSourceOrProjectIsIgnored(): void
@@ -218,7 +236,6 @@ class ProjectSheetControllerTest extends Base
         $loader = $this->createStub(Loader::class);
         $loader->method('getPlugins')->willReturn($version === null ? [] : ['Harbor' => $plugin]);
         $this->container['pluginLoader'] = $loader;
-        $this->container['helper']->register('kit', ProjectSheetRecordingKit::class);
     }
 
     private function kit(): ProjectSheetRecordingKit
@@ -280,5 +297,10 @@ class ProjectSheetRecordingKit extends CoreBase
     {
         $this->call = [$view, $data, $options];
         return '<div data-test-pane-shell></div>';
+    }
+
+    public function empty(string $title, string $description): string
+    {
+        return '<p data-test-empty>'.htmlspecialchars($title).'</p>';
     }
 }

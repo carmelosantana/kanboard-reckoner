@@ -110,6 +110,29 @@ final class SheetModel extends Base
         return $this->withLineCounts($sheets->fetchAll(PDO::FETCH_ASSOC));
     }
 
+    /** @return list<array{task_id: int, title: string, sheet_count: int}> */
+    public function taskSources(int $projectId, int $limit = Limits::TASK_SOURCES_MAX): array
+    {
+        $sources = $this->db->getConnection()->prepare(
+            'SELECT t.id AS task_id, t.title, COUNT(*) AS sheet_count
+             FROM tasks AS t
+             INNER JOIN reckoner_sheets AS s ON s.task_id = t.id
+             WHERE t.project_id = ?
+             GROUP BY t.id, t.title
+             ORDER BY t.id
+             LIMIT ?'
+        );
+        $sources->bindValue(1, $projectId, PDO::PARAM_INT);
+        $sources->bindValue(2, max(1, min($limit, Limits::TASK_SOURCES_MAX)), PDO::PARAM_INT);
+        $sources->execute();
+
+        return array_map(static fn (array $source): array => [
+            'task_id' => (int) $source['task_id'],
+            'title' => $source['title'],
+            'sheet_count' => (int) $source['sheet_count'],
+        ], $sources->fetchAll(PDO::FETCH_ASSOC));
+    }
+
     public function rename(int $sheetId, string $title, int $userId): bool
     {
         $update = $this->db->getConnection()->prepare(
