@@ -74,8 +74,8 @@ class ProjectSheetControllerTest extends Base
         $row = $data['items'][0];
         $this->assertSame($this->sheet, $row['id']);
         $this->assertSame(self::TITLE, $row['title']);
-        $this->assertSame('2 lines', $row['meta']);
-        $this->assertSame('5', $row['snippet']);
+        $this->assertSame('Project sheet', $row['meta']);
+        $this->assertSame('2 lines · 5', $row['snippet']);
         $record = $this->container['reckonerSheetModel']->get($this->sheet);
         $this->assertSame($this->container['helper']->dt->datetime((int) $record['updated_at']), $row['date']);
         $this->assertSame($this->pageParams(['source' => 'project', 'item' => (string) $this->sheet]),
@@ -108,8 +108,9 @@ class ProjectSheetControllerTest extends Base
         $this->assertSame([], $options);
         $this->assertStringNotContainsString('data-slot="pane-page"', $html);
         $this->assertSame([$this->taskSheet], array_column($data['items'], 'id'));
-        $this->assertSame('42', $data['items'][0]['snippet']);
-        $this->assertSame('1 line', $data['items'][0]['meta']);
+        $this->assertSame('Estimate sheet', $data['items'][0]['title']);
+        $this->assertSame('#'.$this->task.' Estimate', $data['items'][0]['meta']);
+        $this->assertSame('1 line · 42', $data['items'][0]['snippet']);
         foreach ($data['sources'][0]['items'] as $source) {
             $this->assertStringContainsString('href="'.htmlspecialchars($source['url']).'"', $html);
         }
@@ -169,6 +170,7 @@ class ProjectSheetControllerTest extends Base
     {
         $html = $this->page(['item' => $this->sheet], ajax: false);
         $this->assertStringContainsString('table-striped', $html);
+        $this->assertMatchesRegularExpression('~<td>2 lines</td>\s*<td>5</td>~', $html);
         $this->assertStringContainsString('name="lines"', $html);
         $this->assertStringNotContainsString(self::TITLE, $html);
         $this->assertGreaterThanOrEqual(2, substr_count($html, '&lt;img src=x onerror=alert(1)&gt;'));
@@ -207,6 +209,8 @@ class ProjectSheetControllerTest extends Base
         [, $data] = $this->kit()->call;
         $this->assertSame(['project', $this->task, $this->otherTask], array_column($data['sources'][0]['items'], 'id'));
         $this->assertSame([$this->otherTaskSheet], array_column($data['items'], 'id'));
+        $this->assertSame('#'.$this->otherTask.' '.self::TITLE, $data['items'][0]['meta']);
+        $this->assertSame('0 lines', $data['items'][0]['snippet']);
         $this->assertArrayNotHasKey('pager', $data);
     }
 

@@ -31,6 +31,7 @@ class ProjectSheetController extends BaseController
         $sheets = $source === 'project'
             ? $this->reckonerSheetModel->listForProject($projectId, false)
             : $this->reckonerSheetModel->listForTask($source);
+        $ownerLabel = $source === 'project' ? t('Project sheet') : $sources[$source]['label'];
 
         $selected = null;
         $itemId = $this->positiveId('item');
@@ -56,12 +57,14 @@ class ProjectSheetController extends BaseController
                     $lastResult = $line['text'];
                 }
             }
+            $lineCount = $sheet['line_count'] === 1 ? t('1 line') : t('%d lines', $sheet['line_count']);
+            $summary = $lastResult === '' ? $lineCount : $lineCount.' · '.$lastResult;
 
             $items[] = [
                 'id' => $id,
                 'title' => $sheet['title'],
-                'meta' => $sheet['line_count'] === 1 ? t('1 line') : t('%d lines', $sheet['line_count']),
-                'snippet' => $lastResult,
+                'meta' => $harbor ? $ownerLabel : $lineCount,
+                'snippet' => $harbor ? $summary : $lastResult,
                 'date' => $this->helper->dt->datetime((int) $sheet['updated_at']),
                 'url' => $this->pageUrl($projectId, $listParams + ['item' => $id]),
             ];
