@@ -51,7 +51,7 @@ class HarborWiringTest extends Base
         if (class_exists(ActionRegistry::class)) {
             $registry = new ActionRegistry($this->container);
             $this->assertCount(1, $dock = $registry->forSlot('dock', [], $member));
-            $this->assertSame($expected + ['disabled' => false], array_diff_key($dock[0], ['can' => true]));
+            $this->assertSame($expected + ['phone' => true, 'disabled' => false], array_diff_key($dock[0], ['can' => true]));
             $this->assertSame([], $registry->forSlot('dock', [], $inactive));
             $this->assertNotNull($registry->execute('reckoner.open', [], $member));
             $this->assertNull($registry->execute('reckoner.open', [], $inactive));
@@ -94,8 +94,13 @@ class HarborWiringTest extends Base
         $this->assertCount(1, $this->container['hook']->getListeners('harbor:phone:tabs'));
     }
 
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
     public function testPhoneTabWithLegacyRegistry(): void
     {
+        class_alias(HarborLegacyRegistryStub::class, ActionRegistry::class);
         $this->assertFalse(method_exists(ActionRegistry::class, 'forDock'));
         $this->assertSame([
             'id' => 'reckoner',
@@ -189,6 +194,10 @@ class HarborWiringTest extends Base
         $this->assertCount(1, $listeners);
         return $listeners[0];
     }
+}
+
+class HarborLegacyRegistryStub
+{
 }
 
 class HarborDockRegistryStub

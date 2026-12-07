@@ -54,19 +54,19 @@ class ReckonerProcedureTest extends Base
         foreach ([$this->member, $viewer] as $actor) {
             $this->loginAs($actor);
 
-            $task = $this->result('getTaskSheets', ['task_id' => $this->task]);
+            $task = $this->procedureResult('getTaskSheets', ['task_id' => $this->task]);
             $this->assertCount(1, $task);
             $this->assertSame(['id', 'title', 'line_count', 'updated_at'], array_keys($task[0]));
             $this->assertSame($this->taskSheet, $task[0]['id']);
             $this->assertSame(self::TITLE, $task[0]['title']);
             $this->assertSame(2, $task[0]['line_count']);
 
-            $project = $this->result('getProjectSheets', ['project_id' => $this->project]);
+            $project = $this->procedureResult('getProjectSheets', ['project_id' => $this->project]);
             $this->assertSame([$this->projectSheet], array_column($project, 'id'));
             $this->assertSame(['id', 'title', 'task_id', 'line_count', 'updated_at'], array_keys($project[0]));
             $this->assertNull($project[0]['task_id']);
 
-            $sheet = $this->result('getSheet', ['sheet_id' => $this->taskSheet]);
+            $sheet = $this->procedureResult('getSheet', ['sheet_id' => $this->taskSheet]);
             $this->assertSame(['id', 'title', 'project_id', 'task_id', 'lines'], array_keys($sheet));
             $this->assertSame($this->taskSheet, $sheet['id']);
             $this->assertSame(self::TITLE, $sheet['title']);
@@ -88,12 +88,12 @@ class ReckonerProcedureTest extends Base
         $this->container['reckonerSheetModel']->createForTask($this->task($other), 'Other task sheet', $this->member, $other);
 
         foreach ([true, 1, 'true'] as $flag) {
-            $rows = $this->result('getProjectSheets', [$this->project, $flag]);
+            $rows = $this->procedureResult('getProjectSheets', [$this->project, $flag]);
             $this->assertSame([$this->projectSheet, $this->taskSheet], array_column($rows, 'id'));
             $this->assertSame([null, $this->task], array_column($rows, 'task_id'));
         }
         foreach ([false, 0, 'false'] as $flag) {
-            $rows = $this->result('getProjectSheets', [$this->project, $flag]);
+            $rows = $this->procedureResult('getProjectSheets', [$this->project, $flag]);
             $this->assertSame([$this->projectSheet], array_column($rows, 'id'));
         }
         foreach ([null, [], 2, 'yes', 1.5] as $flag) {
@@ -111,7 +111,7 @@ class ReckonerProcedureTest extends Base
             }
         }
 
-        $rows = $this->result('getProjectSheets', [$this->project, true]);
+        $rows = $this->procedureResult('getProjectSheets', [$this->project, true]);
         $this->assertCount(500, $rows);
         $this->assertSame($this->projectSheet, $rows[0]['id']);
         $this->assertCount(500, array_unique(array_column($rows, 'id')));
@@ -166,13 +166,13 @@ class ReckonerProcedureTest extends Base
         $this->assertTrue($move->moveToProject($this->task, $destination));
         $this->assertSame(self::DENIED, $this->call('getTaskSheets', [$this->task])['error'] ?? null);
         $this->assertSame(self::DENIED, $this->call('getSheet', [$this->taskSheet])['error'] ?? null);
-        $origin = $this->result('getProjectSheets', [$this->project, true]);
+        $origin = $this->procedureResult('getProjectSheets', [$this->project, true]);
         $this->assertSame([$this->projectSheet], array_column($origin, 'id'));
 
         $this->container['projectUserRoleModel']->addUser($destination, $this->member, Role::PROJECT_MEMBER);
-        $rows = $this->result('getProjectSheets', [$destination, true]);
+        $rows = $this->procedureResult('getProjectSheets', [$destination, true]);
         $this->assertSame([$this->taskSheet], array_column($rows, 'id'));
-        $sheet = $this->result('getSheet', [$this->taskSheet]);
+        $sheet = $this->procedureResult('getSheet', [$this->taskSheet]);
         $this->assertSame($destination, $sheet['project_id']);
     }
 
@@ -270,7 +270,7 @@ class ReckonerProcedureTest extends Base
         $this->assertSame(self::DENIED, $this->call('getSheet', [$this->taskSheet])['error'] ?? null);
     }
 
-    private function result(string $method, array $params): array
+    private function procedureResult(string $method, array $params): array
     {
         $response = $this->call($method, $params);
         $this->assertArrayHasKey('result', $response, json_encode($response, JSON_THROW_ON_ERROR));
