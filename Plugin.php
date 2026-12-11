@@ -57,6 +57,15 @@ class Plugin extends Base
         $this->hook->on('kit:modules', static fn (string $controller, ?string $plugin): array =>
             $plugin === 'Reckoner' ? ['float', 'panes'] : []);
         $this->hook->on('kit:actions', $this->harborActions(...));
+        // Harbor's launcher and command palette list the full calculator from this entry.
+        $this->hook->on('kit:apps', fn (): array => [[
+            'id' => 'reckoner.calculator',
+            'label' => t('Reckoner'),
+            'icon' => 'calculator',
+            'route' => ['ReckonerController', 'index', 'plugin' => 'Reckoner'],
+            'keywords' => ['calculator', 'math', 'convert', 'units', 'dates', 'percent', 'sheets'],
+            'can' => fn (array $user): bool => $this->userModel->isActive((int) ($user['id'] ?? 0)),
+        ]]);
         $this->hook->on('harbor:phone:tabs', static fn (): ?array =>
             method_exists(ActionRegistry::class, 'forDock') ? null : [
                 'id' => 'reckoner',
@@ -69,7 +78,6 @@ class Plugin extends Base
 
     private function harborActions(): array
     {
-        $plugin = ['plugin' => 'Reckoner'];
         return [
             [
                 'id' => 'reckoner.open',
@@ -77,8 +85,8 @@ class Plugin extends Base
                 'slot' => 'dock',
                 'key' => '=',
                 'when' => '',
-                'route' => ['ReckonerController', 'index', $plugin],
-                'panel' => ['ReckonerController', 'panel', $plugin],
+                'route' => ['ReckonerController', 'index', 'plugin' => 'Reckoner'],
+                'panel' => ['ReckonerController', 'panel', 'plugin' => 'Reckoner'],
                 'order' => 100,
                 'risk' => 'read',
                 'stepUp' => false,
@@ -171,7 +179,7 @@ class Plugin extends Base
 
     public function getPluginVersion()
     {
-        return '1.0.0';
+        return '1.1.0';
     }
 
     public function getPluginAuthor()

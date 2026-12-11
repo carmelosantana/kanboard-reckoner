@@ -3,7 +3,7 @@
 }
 $owner = ['task_id' => (int) $task['id'], 'project_id' => (int) $project['id']];
 $routes = ['plugin' => 'Reckoner'] + $owner;
-$newSheet = $editable ? $this->url->link(t('New sheet'), 'SheetController', 'create', $routes) : '';
+$newSheet = $editable ? $this->url->link(t('New sheet'), 'SheetController', 'create', $routes, false, 'btn') : '';
 ?>
 <details id="reckoner-sheets" class="accordion-section" open>
     <summary class="accordion-title"><?= t('Sheets') ?></summary>
@@ -16,7 +16,7 @@ $newSheet = $editable ? $this->url->link(t('New sheet'), 'SheetController', 'cre
                 <?= $newSheet ?>
             <?php endif ?>
         <?php else: ?>
-            <?= $newSheet ?>
+            <?php if ($newSheet !== ''): ?><div class="reckoner-actions"><?= $newSheet ?></div><?php endif ?>
             <table class="table-striped table-scrolling">
                 <thead>
                     <tr>
@@ -40,7 +40,7 @@ $newSheet = $editable ? $this->url->link(t('New sheet'), 'SheetController', 'cre
                             <td><?= $this->text->e($sheet['last_result']) ?></td>
                             <td><?= $this->text->e($this->dt->datetime((int) $sheet['updated_at'])) ?></td>
                             <?php if ($editable): ?>
-                                <td>
+                                <td class="reckoner-row-actions">
                                     <?= $this->url->link(t('Rename'), 'SheetController', 'rename', $params) ?>
                                     <?= $this->url->link(t('Delete'), 'SheetController', 'confirm', $params) ?>
                                 </td>

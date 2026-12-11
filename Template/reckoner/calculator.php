@@ -72,7 +72,7 @@ $keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '0', '.
                 <input type="number" id="<?= $idPrefix ?>-owner-id" name="owner_id" min="1" step="1" required>
                 <div class="reckoner-actions">
                     <button type="submit" class="btn btn-primary"><?= t('Save sheet') ?></button>
-                    <a data-reckoner-saved-sheet hidden><?= t('Open sheet') ?></a>
+                    <a class="btn" data-reckoner-saved-sheet hidden><?= t('Open sheet') ?></a>
                 </div>
                 <p role="status" data-reckoner-save-status></p>
             </form>

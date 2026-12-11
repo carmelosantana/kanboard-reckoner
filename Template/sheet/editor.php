@@ -77,10 +77,10 @@ $expressions = array_column($lines, 'expression');
     <?php endif ?>
 
     <div class="reckoner-actions">
-        <a href="<?= $this->url->href('SheetController', 'markdown', $params) ?>" data-reckoner-copy-markdown><?= t('Copy as Markdown') ?></a>
+        <a class="btn" href="<?= $this->url->href('SheetController', 'markdown', $params) ?>" data-reckoner-copy-markdown><?= t('Copy as Markdown') ?></a>
         <?php if ($editable): ?>
-            <?= $this->url->link(t('Rename'), 'SheetController', 'rename', $params) ?>
-            <?= $this->url->link(t('Delete'), 'SheetController', 'confirm', $params) ?>
+            <?= $this->url->link(t('Rename'), 'SheetController', 'rename', $params, false, 'btn') ?>
+            <?= $this->url->link(t('Delete'), 'SheetController', 'confirm', $params, false, 'btn') ?>
         <?php endif ?>
         <span role="status" data-reckoner-markdown-status></span>
     </div>

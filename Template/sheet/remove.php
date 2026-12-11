@@ -8,7 +8,7 @@ if ($sheet['task_id'] !== null) {
     $controller = 'TaskViewController';
 }
 ?>
-<section class="confirm" <?php if ($this->helper->reckoner->harbor()): ?>data-popup-preset="dialog" role="dialog" aria-labelledby="reckoner-remove-title"<?php endif ?>>
+<section class="confirm reckoner-dialog" <?php if ($this->helper->reckoner->harbor()): ?>data-popup-preset="dialog" role="dialog" aria-labelledby="reckoner-remove-title"<?php endif ?>>
     <div class="page-header">
         <h2 id="reckoner-remove-title"><?= t('Delete sheet') ?></h2>
     </div>
@@ -18,7 +18,7 @@ if ($sheet['task_id'] !== null) {
         <?= $this->form->csrf() ?>
         <div class="form-actions">
             <button type="submit" class="btn btn-red"><?= t('Delete sheet') ?></button>
-            <?= $this->url->link(t('Cancel'), $controller, 'show', $cancel) ?>
+            <?= $this->url->link(t('Cancel'), $controller, 'show', $cancel, false, 'btn') ?>
         </div>
     </form>
 </section>

@@ -1,13 +1,14 @@
 <?php
-$newSheet = $editable ? $this->url->link(t('New sheet'), 'SheetController', 'create', $context) : '';
+$newSheet = $editable ? $this->url->link(t('New sheet'), 'SheetController', 'create', $context, false, 'btn') : '';
 $items = $data['items'];
 ?>
-<div class="page-header">
+<div class="page-header reckoner-header">
     <h2><?= t('Sheets') ?></h2>
+    <?= $newSheet ?>
 </div>
 
 <?php if (!$serverPanes || $items === []): ?>
-    <nav aria-label="<?= $this->text->e(t('Sheet sources')) ?>">
+    <nav class="reckoner-sources" aria-label="<?= $this->text->e(t('Sheet sources')) ?>">
         <ul>
             <?php foreach ($data['sources'][0]['items'] as $source): ?>
                 <li>
@@ -20,7 +21,6 @@ $items = $data['items'];
     </nav>
 <?php endif ?>
 
-<?= $newSheet ?>
 <?php if ($items === []): ?>
     <?php if ($harbor): ?>
         <?= $this->kit->empty(t('No sheets yet'), '') ?>
