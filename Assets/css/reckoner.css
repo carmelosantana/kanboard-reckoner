@@ -14,9 +14,37 @@
     margin: 0;
 }
 
-.reckoner-grid input {
+/* Three classes: Harbor sizes text inputs at (0,2,1). */
+.reckoner-grid input:is([type="text"], [type="number"]):not(.input-addon-field),
+.reckoner-grid select {
     box-sizing: border-box;
     width: 100%;
+    max-width: none;
+}
+
+.reckoner-grid label {
+    display: block;
+    margin-bottom: var(--space-1, .25rem);
+    font-size: .8125rem;
+    color: var(--muted-foreground, #656565);
+}
+
+.reckoner-grid h2 {
+    margin: 0 0 var(--space-2, .5rem);
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+.reckoner-grid [data-reckoner-empty],
+.reckoner-grid summary,
+.reckoner-actions > span {
+    font-size: .8125rem;
+    color: var(--muted-foreground, #656565);
+}
+
+.reckoner-grid details > form,
+.reckoner-grid details > .reckoner-keys {
+    margin-top: var(--space-2, .5rem);
 }
 
 .reckoner-grid input,
@@ -57,27 +85,83 @@
 
 .reckoner-tape {
     list-style: none;
+    margin: 0 0 var(--space-2, .5rem);
     padding: 0;
 }
 
-.reckoner-tape li + li {
-    margin-top: var(--space-1, .25rem);
+/* Core gives every .panel li a square marker and a 20px indent. */
+.reckoner-grid .reckoner-tape li {
+    list-style: none;
+    margin: 0;
 }
 
-.reckoner-tape button {
+/* A tape line is a quiet row, not a bordered button. Harbor styles .btn at (0,2,0). */
+.reckoner-grid .reckoner-tape .btn {
     display: flex;
     justify-content: space-between;
+    align-items: baseline;
     gap: var(--space-3, .75rem);
+    box-sizing: border-box;
     width: 100%;
+    height: auto;
+    min-height: 2rem;
+    padding: var(--space-1, .25rem) var(--space-2, .5rem);
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    font-weight: 400;
     text-align: start;
     white-space: normal;
     overflow-wrap: anywhere;
 }
 
-.reckoner-tape button span:last-child {
+.reckoner-grid .reckoner-tape .btn:is(:hover, :focus-visible) {
+    background: var(--secondary);
+    color: var(--foreground);
+}
+
+.reckoner-tape .btn span:first-child {
+    min-width: 0;
+    color: var(--muted-foreground, #656565);
+}
+
+.reckoner-tape .btn span:last-child {
     flex-shrink: 0;
-    max-width: 50%;
+    max-width: 55%;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
     text-align: end;
+}
+
+/* Example chips sit a step below the real controls. */
+.reckoner-grid .btn[data-reckoner-example] {
+    height: 1.75rem;
+    padding: 0 var(--space-2, .5rem);
+    font-size: .8125rem;
+    font-weight: 400;
+}
+
+/* The dock panel is one narrow column: Harbor's panel is the card, so the inner ones go flat. */
+.reckoner-grid[data-reckoner-dock] {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: var(--space-2, .5rem);
+}
+
+.reckoner-grid[data-reckoner-dock] .panel {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+}
+
+.reckoner-grid[data-reckoner-dock] .reckoner-result output {
+    font-size: 1.5rem;
+}
+
+.reckoner-grid[data-reckoner-dock] .reckoner-tape {
+    max-height: 11rem;
+    overflow-y: auto;
 }
 
 .reckoner-grid summary {
@@ -86,6 +170,137 @@
 
 .reckoner-grid [role="status"]:empty {
     margin: 0;
+}
+
+/* Sheet pages. */
+.reckoner-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3, .75rem);
+}
+
+.reckoner-header h2 {
+    margin: 0;
+}
+
+.reckoner-sources ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1, .25rem);
+    margin: 0 0 var(--space-3, .75rem);
+    padding: 0;
+    list-style: none;
+}
+
+.reckoner-sources a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2rem;
+    padding: 0 var(--space-3, .75rem);
+    border-radius: var(--radius-md, 6px);
+    color: var(--muted-foreground, #656565);
+    text-decoration: none;
+}
+
+.reckoner-sources a:is(:hover, [aria-current="page"]) {
+    background: var(--secondary);
+    color: var(--foreground);
+}
+
+[data-reckoner-editor] {
+    display: grid;
+    gap: var(--space-3, .75rem);
+    min-width: 0;
+}
+
+[data-reckoner-editor] > form {
+    display: grid;
+    gap: var(--space-3, .75rem);
+    min-width: 0;
+}
+
+/* Harbor's reading pane leaves its content flush with the pane edge. */
+[data-slot="pane"] [data-reckoner-editor] {
+    padding: var(--space-3, .75rem) var(--space-4, 1rem) var(--space-4, 1rem);
+}
+
+[data-reckoner-editor] .page-header,
+[data-reckoner-editor] .page-header h2,
+[data-reckoner-editor] .form-columns,
+[data-reckoner-editor] table {
+    margin: 0;
+}
+
+[data-reckoner-line-table] {
+    width: 100%;
+}
+
+[data-reckoner-line-table] :is(th, td) {
+    vertical-align: middle;
+}
+
+/* The line number is a row header: it takes the row's line, not the header's. */
+[data-reckoner-line-table] tbody th {
+    width: 2.5rem;
+    border-bottom: 0;
+    box-shadow: inset 0 -1px 0 var(--row-line);
+    color: var(--muted-foreground, #656565);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+}
+
+[data-reckoner-line-table] tbody tr:last-child th {
+    box-shadow: none;
+}
+
+[data-reckoner-line-table] td:nth-child(2) {
+    width: 55%;
+}
+
+[data-reckoner-line-table] input[type="text"]:not(.input-addon-field) {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+}
+
+[data-reckoner-line-table] output {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+[data-reckoner-editor] [role="status"] {
+    font-size: .8125rem;
+    color: var(--muted-foreground, #656565);
+}
+
+.reckoner-row-actions a + a {
+    margin-inline-start: var(--space-3, .75rem);
+}
+
+#reckoner-sheets .reckoner-actions {
+    margin-bottom: var(--space-2, .5rem);
+}
+
+/* The sheet dialogs are plain pages, so nothing opens them through Kit.popup: centre them here. */
+.reckoner-dialog[data-popup-preset="dialog"] {
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+}
+
+.reckoner-dialog input[type="text"]:not(.input-addon-field) {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+}
+
+.reckoner-dialog .form-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2, .5rem);
+    margin-top: var(--space-4, 1rem);
 }
 
 @media (max-width: 40rem) {
@@ -131,8 +346,19 @@
         grid-template-columns: auto minmax(0, 1fr);
     }
 
+    [data-reckoner-line-table] tbody th {
+        grid-row: span 2;
+        box-shadow: none;
+    }
+
+    [data-reckoner-line-table] tbody td:nth-child(2) {
+        width: auto;
+        box-shadow: none;
+    }
+
     [data-reckoner-line-table] tbody td:last-child {
         grid-column: 2;
+        padding-top: 0;
     }
 
     [data-reckoner-line-table] input[type="text"] {

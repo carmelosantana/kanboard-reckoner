@@ -11,7 +11,7 @@ if ($sheet['task_id'] !== null) {
     $controller = 'TaskViewController';
 }
 ?>
-<section <?php if ($this->helper->reckoner->harbor()): ?>data-popup-preset="dialog" role="dialog" aria-labelledby="reckoner-rename-title"<?php endif ?>>
+<section class="reckoner-dialog" <?php if ($this->helper->reckoner->harbor()): ?>data-popup-preset="dialog" role="dialog" aria-labelledby="reckoner-rename-title"<?php endif ?>>
     <div class="page-header">
         <h2 id="reckoner-rename-title"><?= t('Rename sheet') ?></h2>
     </div>
@@ -22,7 +22,7 @@ if ($sheet['task_id'] !== null) {
                value="<?= htmlspecialchars($sheet['title'], ENT_QUOTES, 'UTF-8') ?>">
         <div class="form-actions">
             <button type="submit" class="btn btn-primary"><?= t('Rename') ?></button>
-            <?= $this->url->link(t('Cancel'), $controller, 'show', $cancel) ?>
+            <?= $this->url->link(t('Cancel'), $controller, 'show', $cancel, false, 'btn') ?>
         </div>
     </form>
 </section>

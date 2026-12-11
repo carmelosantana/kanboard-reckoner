@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 — 2026-12-11
+
+- The calculator in the quick-actions dock opened "Controller not found".
+- List Reckoner in Harbor's app launcher.
+- Sheet dialogs open centred, and the saved-sheet link is visible on the dark stage.
+- Full-width inputs, quieter tape rows and a phone layout for the line table.
+
 ## 1.0.0 — 2026-12-01
 
 - Added a calculator with live results, a touch keypad, examples, and a browser-local history tape that can be saved as a sheet.

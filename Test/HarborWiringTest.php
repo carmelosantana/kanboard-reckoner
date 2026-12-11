@@ -24,15 +24,14 @@ class HarborWiringTest extends Base
     {
         $member = $this->actor('member');
         $inactive = $this->actor('inactive', false);
-        $plugin = ['plugin' => 'Reckoner'];
         $expected = [
             'id' => 'reckoner.open',
             'label' => 'Reckoner',
             'slot' => 'dock',
             'key' => '=',
             'when' => '',
-            'route' => ['ReckonerController', 'index', $plugin],
-            'panel' => ['ReckonerController', 'panel', $plugin],
+            'route' => ['ReckonerController', 'index', 'plugin' => 'Reckoner'],
+            'panel' => ['ReckonerController', 'panel', 'plugin' => 'Reckoner'],
             'order' => 100,
             'risk' => 'read',
             'stepUp' => false,
