@@ -16,6 +16,7 @@ How Reckoner protects data, and the review it passed before release.
   - 200 lines per sheet, 50 sheets per task or project, and 128 KiB request bodies.
 - **List views evaluate at most 2,000 lines per request.** Past that, a sheet shows "Open to calculate".
 - **JSON-RPC is read-only.** It takes a user's API credentials, and the application token is refused. Per request, including batches, it allows at most 20 Reckoner calls and evaluates at most 2,000 lines.
+- **MCP tools use the same checks.** With McpServer installed, agents read and write sheets through the same access class, owner lock, revision check and limits as the web pages. One call reads or writes one sheet. No tool deletes a sheet.
 
 ## Security review gates
 

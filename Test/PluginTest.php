@@ -36,7 +36,7 @@ class PluginTest extends TestCase
         $this->assertEqualsCanonicalizing(Plugin::RPC_METHODS, $handler->registeredNames());
     }
 
-    public function testRecommendsHarborWithBareVersion(): void
+    public function testRecommendationsUseBareVersions(): void
     {
         $manifest = $this->manifest();
         $this->assertSame([], $manifest['requires']);
@@ -44,6 +44,10 @@ class PluginTest extends TestCase
             'plugin' => 'Harbor',
             'min_version' => '2.5.0',
             'reason' => 'floating stage, panes, action registry and phone Apps entry',
+        ], [
+            'plugin' => 'McpServer',
+            'min_version' => '0.7.0',
+            'reason' => 'lets agents read and write calculation sheets',
         ]], $manifest['recommends']);
     }
 }
