@@ -72,26 +72,16 @@ final class ReckonerProcedure
         $userId = $this->requireUser();
         $this->reserveCall();
         $sheetId = $this->positiveId($sheet_id);
-        $access = $this->container['reckonerSheetAccess'];
-        $sheet = $access->readableSheet($userId, $sheetId);
-        if ($sheet === null) {
-            throw new AccessDeniedException();
-        }
+        $sheet = $this->container['reckonerSheetReader']->read($userId, $sheetId) ?? throw new AccessDeniedException();
 
-        $expressions = $this->container['reckonerLineModel']->expressions($sheetId);
-        $projectId = (int) $sheet['owner_project_id'];
-        if (!$access->stillOwnedBy($sheetId, $projectId)) {
-            throw new AccessDeniedException();
-        }
-
-        $lines = $this->container['reckonerSheetEvaluator']->evaluateBudgeted($expressions)
+        $lines = $this->container['reckonerSheetEvaluator']->evaluateBudgeted($sheet['expressions'])
             ?? throw new RuntimeException('Too many sheets evaluated in one request', -32000);
 
         return [
             'id' => $sheetId,
             'title' => $sheet['title'],
-            'project_id' => $projectId,
-            'task_id' => $sheet['task_id'] === null ? null : (int) $sheet['task_id'],
+            'project_id' => $sheet['project_id'],
+            'task_id' => $sheet['task_id'],
             'lines' => $lines,
         ];
     }

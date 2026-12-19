@@ -1,0 +1,49 @@
+{
+    "plugin": "Reckoner",
+    "version": "1.2.0",
+    "tools": [
+        {
+            "name": "reckoner_sheets",
+            "title": "Reckoner calculation sheets",
+            "description": "List and get Reckoner calculation sheets on a project or task, or evaluate expressions without saving them. Sheets hold ordered lines of arithmetic, percentages, durations, dates, working days and unit conversions, calculated when read. Line 3 can refer to line 1 as #1, and // starts a note. Use evaluate to check lines before saving. Open to anyone who can view the project.",
+            "profiles": ["full", "admin"],
+            "readTokens": true,
+            "annotations": {"readOnlyHint": true},
+            "argumentSchemas": {
+                "project_id": {"type": "integer", "minimum": 1, "maximum": 2147483647, "description": "Give project_id or task_id, not both."},
+                "task_id": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                "sheet_id": {"type": "integer", "minimum": 1, "maximum": 2147483647, "description": "From list."},
+                "include_task_sheets": {"type": "boolean", "description": "With project_id: also list sheets on the project's tasks. Default false."},
+                "lines": {"type": "array", "items": {"type": "string", "maxLength": 500}, "maxItems": 200, "description": "One expression per item, at most 500 characters each, e.g. today + 10wd, 240 + 15%, 5 km to mi."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Default 50."},
+                "offset": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "next_offset from the previous page."}
+            },
+            "actions": [
+                {"name": "list", "handler": "listSheets", "params": {"required": [], "optional": ["project_id", "task_id", "include_task_sheets", "limit", "offset"]}, "errors": []},
+                {"name": "get", "handler": "getSheet", "params": {"required": ["sheet_id"], "optional": []}, "errors": []},
+                {"name": "evaluate", "handler": "evaluateLines", "params": {"required": ["lines"], "optional": []}, "errors": []}
+            ]
+        },
+        {
+            "name": "reckoner_sheet_edit",
+            "title": "Edit Reckoner sheets",
+            "description": "Create or rename a Reckoner calculation sheet on a project or task, or replace its lines. replace_lines overwrites every line and needs the revision from reckoner_sheets get, so a sheet someone else changed is refused. Replies include each calculated line and its error, if any. Needs project member rights. A person deletes sheets in Kanboard.",
+            "profiles": ["full", "admin"],
+            "annotations": {"readOnlyHint": false},
+            "argumentSchemas": {
+                "project_id": {"type": "integer", "minimum": 1, "maximum": 2147483647, "description": "Give project_id or task_id, not both."},
+                "task_id": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                "sheet_id": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                "title": {"type": "string", "maxLength": 191},
+                "revision": {"type": "integer", "minimum": 1, "maximum": 2147483647, "description": "The revision you last read."},
+                "lines": {"type": "array", "items": {"type": "string", "maxLength": 500}, "maxItems": 200, "description": "The whole sheet in order, at most 500 characters per line."}
+            },
+            "actions": [
+                {"name": "create", "handler": "createSheet", "params": {"required": ["title"], "optional": ["project_id", "task_id", "lines"]}, "errors": []},
+                {"name": "replace_lines", "handler": "replaceLines", "params": {"required": ["sheet_id", "revision", "lines"], "optional": []}, "errors": []},
+                {"name": "rename", "handler": "renameSheet", "params": {"required": ["sheet_id", "title"], "optional": []}, "errors": []}
+            ]
+        }
+    ],
+    "errors": {}
+}

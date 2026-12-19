@@ -9,9 +9,11 @@ use Kanboard\Plugin\Reckoner\Helper\ReckonerHelper;
 use Kanboard\Plugin\Reckoner\Model\Evaluator;
 use Kanboard\Plugin\Reckoner\Model\Formatter;
 use Kanboard\Plugin\Reckoner\Model\LineModel;
+use Kanboard\Plugin\Reckoner\Model\McpSheets;
 use Kanboard\Plugin\Reckoner\Model\SheetAccess;
 use Kanboard\Plugin\Reckoner\Model\SheetEvaluator;
 use Kanboard\Plugin\Reckoner\Model\SheetModel;
+use Kanboard\Plugin\Reckoner\Model\SheetReader;
 use Kanboard\Plugin\Reckoner\Model\SystemClock;
 
 class Plugin extends Base
@@ -32,6 +34,7 @@ class Plugin extends Base
         $this->container['reckonerSheetAccess'] = static fn ($container) => new SheetAccess($container);
         $this->container['reckonerSheetModel'] = static fn ($container) => new SheetModel($container);
         $this->container['reckonerLineModel'] = static fn ($container) => new LineModel($container);
+        $this->container['reckonerSheetReader'] = static fn ($container) => new SheetReader($container);
 
         if (isset($this->container['hook'])) {
             $this->registerHarborHooks();
@@ -172,6 +175,20 @@ class Plugin extends Base
         return compact('sheets', 'selected', 'lines', 'editable', 'csrfToken');
     }
 
+    /** Called by McpServer when it is installed; see mcp-tools.json. */
+    public function getMcpHandlers(): array
+    {
+        $sheets = new McpSheets($this->container);
+        return [
+            'listSheets' => $sheets->listSheets(...),
+            'getSheet' => $sheets->getSheet(...),
+            'evaluateLines' => $sheets->evaluateLines(...),
+            'createSheet' => $sheets->createSheet(...),
+            'replaceLines' => $sheets->replaceLines(...),
+            'renameSheet' => $sheets->renameSheet(...),
+        ];
+    }
+
     public function getPluginName()
     {
         return 'Reckoner';
@@ -179,7 +196,7 @@ class Plugin extends Base
 
     public function getPluginVersion()
     {
-        return '1.1.0';
+        return '1.2.0';
     }
 
     public function getPluginAuthor()
