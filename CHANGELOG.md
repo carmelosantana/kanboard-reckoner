@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1 — 2026-12-28
 
 - The dock calculator loads its styles and controls on the first page after automatic sign-in.
 

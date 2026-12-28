@@ -1,7 +1,7 @@
 {
     "name": "Reckoner",
     "description": "A calculator and calculation sheets for tasks and projects.",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "author": "Carmelo Santana",
     "license": "MIT",
     "homepage": "https://github.com/carmelosantana/kanboard-reckoner",
