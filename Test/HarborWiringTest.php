@@ -6,7 +6,9 @@ use Kanboard\Core\Controller\Runner;
 use Kanboard\Core\Http\Request;
 use Kanboard\Core\Http\Response;
 use Kanboard\Core\Plugin\Loader;
+use Kanboard\Core\Security\AuthenticationManager;
 use Kanboard\Core\Security\Role;
+use Kanboard\Event\AuthSuccessEvent;
 use Kanboard\Plugin\Harbor\Action\ActionRegistry;
 use Kanboard\Plugin\Reckoner\Plugin;
 use KanboardTests\units\Base;
@@ -110,20 +112,34 @@ class HarborWiringTest extends Base
         ], ($this->listener('harbor:phone:tabs'))());
     }
 
+    public static function dashboardSessions(): array
+    {
+        return ['existing session' => [false], 'first proxy login' => [true]];
+    }
+
     /**
+     * @dataProvider dashboardSessions
      * @runInSeparateProcess
      * @preserveGlobalState disabled
      */
-    public function testDockReplacesPhoneTabAndLoadsAssetsOnOtherPages(): void
+    public function testDockReplacesPhoneTabAndLoadsAssetsOnOtherPages(bool $proxyLogin): void
     {
         class_alias(HarborDockRegistryStub::class, ActionRegistry::class);
         $this->container['harborActionRegistry'] = new HarborDockRegistryStub();
-        $this->container['userSession']->initialize($this->actor('member'));
+        $member = $this->actor('member');
+        if (!$proxyLogin) {
+            $this->container['userSession']->initialize($member);
+        }
         $this->assertNull(($this->listener('harbor:phone:tabs'))());
 
         $this->container['request']->setParams(['controller' => 'DashboardController', 'action' => 'show']);
         $this->container['router']->dispatch();
         $this->dispatcher->dispatch(new Event(), 'app.bootstrap');
+        if ($proxyLogin) {
+            $this->assertEmpty($this->container['hook']->getListeners('template:layout:js'));
+            $this->container['userSession']->initialize($member);
+            $this->dispatcher->dispatch(new AuthSuccessEvent('ReverseProxy'), AuthenticationManager::EVENT_SUCCESS);
+        }
         foreach (['css', 'js'] as $type) {
             $this->assertContains(['template' => "plugins/Reckoner/Assets/$type/reckoner.$type"],
                 $this->container['hook']->getListeners("template:layout:$type"));

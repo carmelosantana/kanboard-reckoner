@@ -3,6 +3,7 @@
 namespace Kanboard\Plugin\Reckoner;
 
 use Kanboard\Core\Plugin\Base;
+use Kanboard\Core\Security\AuthenticationManager;
 use Kanboard\Plugin\Harbor\Action\ActionRegistry;
 use Kanboard\Plugin\Reckoner\Api\ReckonerProcedure;
 use Kanboard\Plugin\Reckoner\Helper\ReckonerHelper;
@@ -120,14 +121,32 @@ class Plugin extends Base
             $plugin = $this->router->getPlugin();
             $isTaskView = $plugin === '' && $this->router->getController() === 'TaskViewController'
                 && $this->router->getAction() === 'show';
-            $hasDock = isset($this->container['harborActionRegistry'])
-                && method_exists(ActionRegistry::class, 'forDock')
-                && $this->userModel->isActive($this->userSession->getId());
-            if ($plugin === 'Reckoner' || $isTaskView || $hasDock) {
-                $this->hook->on('template:layout:css', ['template' => 'plugins/Reckoner/Assets/css/reckoner.css']);
-                $this->hook->on('template:layout:js', ['template' => 'plugins/Reckoner/Assets/js/reckoner.js']);
+            if ($plugin === 'Reckoner' || $isTaskView) {
+                $this->registerAssets();
+                return;
+            }
+            if (isset($this->container['harborActionRegistry']) && method_exists(ActionRegistry::class, 'forDock')) {
+                if ($this->userSession->isLogged()) {
+                    $this->registerDockAssets();
+                } else {
+                    // Automatic sign-in can render the dock on this same request.
+                    $this->on(AuthenticationManager::EVENT_SUCCESS, $this->registerDockAssets(...));
+                }
             }
         });
+    }
+
+    private function registerDockAssets(): void
+    {
+        if ($this->userModel->isActive($this->userSession->getId())) {
+            $this->registerAssets();
+        }
+    }
+
+    private function registerAssets(): void
+    {
+        $this->hook->on('template:layout:css', ['template' => 'plugins/Reckoner/Assets/css/reckoner.css']);
+        $this->hook->on('template:layout:js', ['template' => 'plugins/Reckoner/Assets/js/reckoner.js']);
     }
 
     private function taskSheets(array $task, array $project): array

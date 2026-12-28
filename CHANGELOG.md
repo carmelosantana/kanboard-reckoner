@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The dock calculator loads its styles and controls on the first page after automatic sign-in.
+
 ## 1.2.0 — 2026-12-19
 
 - Agents can list, read, create, rename and edit calculation sheets, and evaluate expressions without saving them, through McpServer 0.7.0. They work with the project rights of the person who issued their token.
